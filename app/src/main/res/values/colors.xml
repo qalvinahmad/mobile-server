@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#F6821F</color>
+    <color name="window_background">#F6F6F6</color>
+    <bool name="light_system_bars">true</bool>
+</resources>
