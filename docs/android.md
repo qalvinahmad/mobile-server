@@ -62,9 +62,39 @@ Android aggressively reclaims background processes. Mobile Server uses:
 The user must still disable vendor-specific battery savers (Xiaomi, Samsung, Oppo, Vivo)
 for reliable operation.
 
-Nothing starts the server again by itself. After a reboot, or when Android kills the app, open
-it and tap **Start server**. With Telegram alerts on, the app reports such a stop the next time
-it opens; it cannot report it at the moment it happens, because it is not running.
+### Start automatically
+
+By default nothing starts the server again by itself. After a reboot, or when Android kills the
+app, open it and tap **Start server**.
+
+Turn on **Settings → Device → Start automatically** to have the app do it. It only brings back a
+server that was running:
+
+- **After a reboot**, once Android reports that it has started. On a phone with a screen lock that
+  is after the first unlock, because the server's files are encrypted until then.
+- **After Android kills the app**, when Android recreates the service. It picks the moment, often
+  within seconds and later when memory is short or the app was killed several times in a row.
+- **When you open the app**, if neither of the above happened.
+
+It does not start the server after you stopped it in the app. On Android 11 and newer, **Force
+stop** and the **Stop** button in the notification shade's list of active apps count as stopping
+it too. The app learns about those from Android's own record, and Android does not save that right
+away: if the phone restarts soon after such a stop, the server can come back. Use **Stop server**
+in the app when it must stay down.
+
+Android limits starting foreground services from the background:
+
+- Android 12 and newer allow it after a reboot. Nothing is promised for a restart after a kill,
+  except to apps with the battery exemption, so request it in Settings. If Android refuses, the
+  app shows a notification instead, and tapping it starts the server.
+- With battery usage set to **Restricted** in the system's app settings, Android does not recreate
+  the service at all. The server then stays down until you open the app.
+- Android 15 no longer lets several service types start at boot. The type this app uses,
+  `specialUse`, is not one of them and has no time limit.
+
+Some vendors block both unless the app is allowed to autostart in their own settings.
+With Telegram alerts on, the app reports such a stop the next time it runs; it cannot report it
+at the moment it happens.
 
 ## Phantom process killer
 
@@ -99,6 +129,7 @@ and databases. Use the diagnostics export and a project backup before uninstalli
 | `FOREGROUND_SERVICE` | Keep the server alive |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Android 14+ foreground type |
 | `POST_NOTIFICATIONS` | Persistent notification |
+| `RECEIVE_BOOT_COMPLETED` | Start automatically after a reboot |
 | `WAKE_LOCK` | Keep CPU/Wi-Fi awake |
 | `CHANGE_WIFI_STATE` | Wi-Fi lock |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Battery exemption prompt |

@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
                 AppRoot(controller)
             }
         }
+        controller.resumeInterrupted()
         handleIntent(intent, controller)
     }
 

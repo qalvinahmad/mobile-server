@@ -27,7 +27,8 @@ It suits personal projects, demos, bots and internal tools. It is not a replacem
 hosted server when downtime costs money:
 
 - After a reboot, or when Android kills the app, the server stays down until you open the app
-  and start it.
+  and start it, unless you turn on **Start automatically** in Settings. Even then, a phone with a
+  screen lock has to be unlocked once after a reboot before the server can start.
 - Processes run without the isolation of containers or separate users.
 - Backups are made by hand.
 

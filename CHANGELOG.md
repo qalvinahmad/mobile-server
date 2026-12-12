@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Start automatically. With this on in Settings → Device, the server starts again after a reboot
+  and after Android closes the app, if it was running before. A server you stopped stays stopped.
+  It is off by default. The Telegram alert for an unexpected stop says when the server was
+  started again. See `docs/android.md`.
+
 ## 0.8.0 — 2026-12-12
 
 - Telegram alerts. Connect a bot in Settings and get a message when a service, worker, project

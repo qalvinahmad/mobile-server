@@ -309,6 +309,41 @@ fun SettingsScreen(state: ServerState, controller: ServerController, onBack: () 
             }
 
             Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Start automatically", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text(
+                            "Starts the server again after a reboot or after Android closes the app, if it was running before. A server you stopped stays stopped.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.autoStart,
+                        onCheckedChange = { controller.setAutoStart(it) },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Start automatically"
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = AccentInk,
+                            checkedTrackColor = Accent,
+                            uncheckedThumbColor = TextSecondary,
+                            uncheckedTrackColor = SurfaceRaised,
+                        ),
+                    )
+                }
+                if (state.autoStart && !ignoring) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Request the battery exemption above as well. Without it, Android 12 and newer may not allow the restart in the background.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+
+            Panel {
                 Text("Phantom process killer", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 Spacer(Modifier.height(4.dp))
                 Text(

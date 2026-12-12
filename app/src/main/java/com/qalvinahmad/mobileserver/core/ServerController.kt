@@ -51,6 +51,7 @@ data class ServerState(
     val sshEnabled: Boolean = false,
     val sshPort: Int = 2222,
     val sshPasswordAuth: Boolean = false,
+    val autoStart: Boolean = false,
     val error: String? = null,
 )
 
@@ -102,6 +103,10 @@ class ServerController(private val ctx: Context) {
     private var stackJob: Job? = null
     private var rootfsJob: Job? = null
 
+    /** The last run was cut off and nothing has brought the server back yet. */
+    private var interrupted = false
+    private var interruptionReported = false
+
     private val _state = MutableStateFlow(
         ServerState(
             phase = if (rootfs.installed) Rootfs.Phase.Ready else Rootfs.Phase.Absent,
@@ -112,6 +117,7 @@ class ServerController(private val ctx: Context) {
             sshEnabled = settings.sshEnabled,
             sshPort = settings.sshPort,
             sshPasswordAuth = settings.sshPasswordAuth,
+            autoStart = settings.autoStart,
             activity = listOf("Ready. Install Debian to begin."),
         )
     )
@@ -147,13 +153,64 @@ class ServerController(private val ctx: Context) {
         health.start(scope) { _state.value.running }
         telegram.start(scope)
         alerts.start(scope)
-        if (settings.serverRunning) {
-            settings.serverRunning = false
-            logActivity("The server was still running when the app was last closed")
-            alerts.serverWasKilled()
-        }
+        handleInterruption()
         killOrphans()
         reconcile()
+    }
+
+    private fun handleInterruption() {
+        val wasRunning = settings.serverRunning
+        val stoppedByUser = wasRunning &&
+            AutoStart.stoppedByUser(AutoStart.processExits(ctx), settings.serverStartedAt)
+        when (AutoStart.decide(wasRunning, settings.autoStart, stoppedByUser)) {
+            AfterInterruption.NOTHING -> return
+            AfterInterruption.REPORT -> {
+                settings.serverRunning = false
+                alerts.serverWasKilled(restarted = false)
+            }
+            // Application.onCreate is too early to start a foreground service: Android only
+            // lifts the background limits once the receiver, service or activity runs.
+            AfterInterruption.RESTART -> interrupted = true
+        }
+        logActivity("The server was still running when the app was last closed")
+    }
+
+    /**
+     * Starts the server again when the last run was cut off and "Start automatically" is on.
+     * Does nothing otherwise. [service] is set when Android recreated the service itself.
+     */
+    fun resumeInterrupted(service: ServerService? = null) {
+        if (!interrupted || !rootfs.installed) return
+        if (service == null) {
+            try {
+                ServerService.start(ctx)
+            } catch (e: IllegalStateException) {
+                // ForegroundServiceStartNotAllowedException, which only exists on Android 12+.
+                resumeRefused()
+                return
+            }
+        }
+        interrupted = false
+        if (!interruptionReported) alerts.serverWasKilled(restarted = true)
+        logActivity("Starting the server again")
+        bringUp(startService = false)
+    }
+
+    /** Android did not allow the foreground service. The next time the app opens it tries again. */
+    fun resumeRefused() {
+        if (!interrupted || interruptionReported) return
+        interruptionReported = true
+        logActivity("Android did not allow starting the server in the background")
+        alerts.serverWasKilled(restarted = false)
+        ServerService.notifyRefused(ctx)
+    }
+
+    fun setAutoStart(enabled: Boolean) {
+        settings.autoStart = enabled
+        _state.update { it.copy(autoStart = enabled) }
+        // Whether Android recreates the service depends on its last onStartCommand.
+        if (_state.value.running) ServerService.start(ctx)
+        logActivity(if (enabled) "Start automatically enabled" else "Start automatically disabled")
     }
 
     /** Roots for the CPU sampler: the app process plus every supervised tree. */
@@ -329,23 +386,30 @@ class ServerController(private val ctx: Context) {
 
     fun startAll() {
         if (!rootfs.installed) return
+        if (!_state.value.running) alerts.serverStarted()
+        interrupted = false
+        bringUp(startService = true)
+        logActivity("Server started")
+    }
+
+    private fun bringUp(startService: Boolean) {
         rootfs.refresh()
         prepareRuntime()
         Logs.rotateAll(File(paths.rootfs, "var/log/nginx"))
         schedules.writeCronFiles()
         projects.ensureConfigs()
         reconcile()
-        if (!_state.value.running) alerts.serverStarted()
+        settings.serverStartedAt = System.currentTimeMillis()
         settings.serverRunning = true
         _state.update { it.copy(running = true, localIp = localIp(), error = null) }
-        ServerService.start(ctx)
+        if (startService) ServerService.start(ctx)
         for (def in buildDefs()) runner(def).start()
-        logActivity("Server started")
     }
 
     fun stopAll() {
         for (runner in runners.values.toList()) runner.stop()
         health.clear()
+        interrupted = false
         if (_state.value.running) alerts.serverStopped()
         settings.serverRunning = false
         _state.update { it.copy(running = false) }
@@ -381,6 +445,7 @@ class ServerController(private val ctx: Context) {
                     phase = Rootfs.Phase.Absent,
                     tokenSet = token().isNotBlank(),
                     localIp = localIp(),
+                    autoStart = settings.autoStart,
                     activity = listOf("Root filesystem removed."),
                 )
             }

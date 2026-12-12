@@ -12,7 +12,7 @@ Status legend: **Working** · **Beta** · **Planned**
 | Process-tree stop | Working | PPID scan via `/proc/<pid>/stat` |
 | Crash restart with backoff | Working | Six attempts, 1 s → 30 s, then marked as an error |
 | Telegram alerts | Working | Info, warning and critical; see [alerts](alerts.md) |
-| Start after a reboot | Planned | Open the app and start the server by hand |
+| Start automatically | Working | Opt-in; after a reboot or when Android kills the app, see [Android notes](android.md#start-automatically) |
 | Live CPU/RAM/storage/network | Working | 1 s sampling, 60 s CPU sparkline |
 | Base CLI tools | Working | `sudo`, `curl`, `wget`, `nano`, `git`, `unzip`, `zip`, `xz`, `procps` |
 | Terminal with a real PTY | Working | `script` + bash, ANSI stripped |

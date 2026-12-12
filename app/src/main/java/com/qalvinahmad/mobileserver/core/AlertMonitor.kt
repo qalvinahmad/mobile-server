@@ -84,13 +84,7 @@ class AlertMonitor(
 
     fun serverStopped() = emit(Alert(AlertLevel.INFO, "Server stopped", "Stopped from the app."))
 
-    fun serverWasKilled() = emit(
-        Alert(
-            AlertLevel.CRITICAL,
-            "Server went down",
-            "Android closed the app or the phone restarted. Open the app and start the server again.",
-        ),
-    )
+    fun serverWasKilled(restarted: Boolean) = emit(AutoStart.wentDownAlert(restarted))
 
     /** A process ended by itself. The supervisor is about to start it again. */
     fun serviceExited(id: String, label: String, code: Int) {

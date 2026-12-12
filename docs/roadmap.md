@@ -90,9 +90,12 @@
 - Geist, Lucide and progressive blur.
 - Unit tests for the alert logic, run in CI together with lint.
 
+## Unreleased
+
+- Opt-in automatic start after a reboot and after Android kills the app.
+
 ## Next
 
-- Start the server after a reboot and after Android kills the app.
 - Verify the checksum of the downloaded Debian image.
 - Scheduled backups.
 - Low-memory device testing and tuning (one database at a time, smaller defaults).

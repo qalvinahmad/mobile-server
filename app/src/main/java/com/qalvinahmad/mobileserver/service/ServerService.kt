@@ -33,6 +33,7 @@ class ServerService : Service() {
     companion object {
         private const val CHANNEL = "server"
         private const val NOTIFICATION_ID = 42
+        private const val REFUSED_NOTIFICATION_ID = 43
 
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, ServerService::class.java))
@@ -41,19 +42,62 @@ class ServerService : Service() {
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, ServerService::class.java))
         }
+
+        /** The server is down and only opening the app can bring it back. */
+        fun notifyRefused(ctx: Context) {
+            createChannel(ctx)
+            val notification = NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_server)
+                .setContentTitle("Server is down")
+                .setContentText("Android did not allow starting it. Tap to start it again.")
+                .setContentIntent(openApp(ctx))
+                .setAutoCancel(true)
+                .build()
+            ctx.getSystemService(NotificationManager::class.java)
+                .notify(REFUSED_NOTIFICATION_ID, notification)
+        }
+
+        private fun openApp(ctx: Context): PendingIntent = PendingIntent.getActivity(
+            ctx,
+            0,
+            Intent(ctx, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        private fun createChannel(ctx: Context) {
+            val channel = NotificationChannel(
+                CHANNEL,
+                ctx.getString(R.string.notification_channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = ctx.getString(R.string.notification_channel_description)
+                setShowBadge(false)
+            }
+            ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
     }
 
     private lateinit var controller: ServerController
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var collector: Job? = null
+    private var inForeground = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate() {
         super.onCreate()
         controller = (application as MobileServerApp).controller
-        createChannel()
-        startForegroundCompat(buildNotification(controller.state.value))
+        createChannel(this)
+        // Android 12+ can refuse this when it recreates the service in the background.
+        // onStartCommand decides what to do about it.
+        inForeground = try {
+            startForegroundCompat(buildNotification(controller.state.value))
+            true
+        } catch (e: IllegalStateException) {
+            false
+        }
+        if (!inForeground) return
+        getSystemService(NotificationManager::class.java).cancel(REFUSED_NOTIFICATION_ID)
 
         val power = getSystemService(PowerManager::class.java)
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MobileServer:server").apply {
@@ -76,7 +120,20 @@ class ServerService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent != null) {
+            // Every startForegroundService() call has to be answered, also when already running.
+            startForegroundCompat(buildNotification(controller.state.value))
+        } else {
+            // Android recreated the service after killing the process.
+            if (inForeground) controller.resumeInterrupted(this) else controller.resumeRefused()
+            if (!controller.state.value.running) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+        return if (controller.settings.autoStart) START_STICKY else START_NOT_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -89,19 +146,6 @@ class ServerService : Service() {
         super.onDestroy()
     }
 
-    private fun createChannel() {
-        val manager = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            CHANNEL,
-            getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = getString(R.string.notification_channel_description)
-            setShowBadge(false)
-        }
-        manager.createNotificationChannel(channel)
-    }
-
     private fun buildNotification(state: ServerState): Notification {
         val running = state.services.count { it.status == SvcStatus.RUNNING }
         val total = state.services.size
@@ -110,17 +154,11 @@ class ServerService : Service() {
             running == 0 -> "Starting services…"
             else -> "$running of $total services running"
         }
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_server)
             .setContentTitle("Mobile Server")
             .setContentText(text)
-            .setContentIntent(open)
+            .setContentIntent(openApp(this))
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

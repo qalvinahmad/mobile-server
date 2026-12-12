@@ -58,6 +58,16 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("alert_critical", true)
         set(value) = prefs.edit().putBoolean("alert_critical", value).apply()
 
+    /** Bring the server back after a reboot or after Android killed the app. */
+    var autoStart: Boolean
+        get() = prefs.getBoolean("auto_start", false)
+        set(value) = prefs.edit().putBoolean("auto_start", value).apply()
+
+    /** Wall clock time of the last server start. */
+    var serverStartedAt: Long
+        get() = prefs.getLong("server_started_at", 0)
+        set(value) = prefs.edit().putLong("server_started_at", value).apply()
+
     /** Still true on the next launch when Android killed the app while the server was up. */
     var serverRunning: Boolean
         get() = prefs.getBoolean("server_running", false)
