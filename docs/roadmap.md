@@ -90,7 +90,7 @@
 - Geist, Lucide and progressive blur.
 - Unit tests for the alert logic, run in CI together with lint.
 
-## Unreleased
+## v0.9.0 — automatic start
 
 - Opt-in automatic start after a reboot and after Android kills the app.
 

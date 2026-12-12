@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-12
 
 - Start automatically. With this on in Settings → Device, the server starts again after a reboot
   and after Android closes the app, if it was running before. A server you stopped stays stopped.
