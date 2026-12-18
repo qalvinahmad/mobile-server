@@ -18,7 +18,7 @@ Rooting a phone is invasive, device-specific, and often impossible. proot uses `
 emulate a root filesystem and fake uid 0, so Debian binaries can run inside app storage.
 The trade-offs are real:
 
-- No kernel namespaces, cgroups, or overlayfs, so Docker cannot work.
+- No kernel namespaces, cgroups, or overlayfs, so Docker cannot work. [Containers](containers.md) runs images without it.
 - No systemd; the app supervises processes itself.
 - `fork()` may need proot's `clone()` rewrite on some kernels.
 - proot is slower than native execution, especially for apt and large builds.

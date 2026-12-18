@@ -78,8 +78,8 @@ Tap **Add** and enter:
 - **Hostname** — a bare name in a zone the token can manage, for example `app.example.com`.
 - **Local port** — the port nginx or a project listens on, for example `8080` or `3000`.
 
-Multiple hostnames can point at the same port. Database and admin ports (`2019`, `3306`,
-`5432`) are rejected, and a hostname must fall inside one of the account's zones.
+Multiple hostnames can point at the same port. Database and admin ports (`2019`, `3001`,
+`3306`, `5432`, `8766`, `8790`, `9222`, `9999`) are rejected, and a hostname must fall inside one of the account's zones.
 
 ### 4. Apply
 

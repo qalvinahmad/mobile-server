@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Rust runtime and Rust projects. Installs the stable toolchain from rustup with the C linker
+  cargo needs; a new project starts with a small HTTP server.
+- Jev Ultrafast, a browser agent by Browser Use, as an optional runtime with its own Chromium.
+  Needs your own TypeSafe and OpenRouter keys. See `docs/runtimes.md`.
+- Backend, an optional runtime that works with supabase-js: tables with row level security,
+  accounts, buckets and edge functions, with a small Studio. See `docs/backend.md`.
+- Containers: run public Docker images for arm64, without isolation. See `docs/containers.md`.
+- Devices: paired phones run copies of a project or container when this one is busy, behind a load
+  balancer. See `docs/devices.md`.
+- Ports 8000, 3001, 8766, 8790, 9222 and 9999 are reserved. All but 8000 cannot be published through
+  the tunnel.
+- Fixed: a backup failed when a project contained hard links, as Rust builds do.
+
 ## 0.9.0 — 2026-12-12
 
 - Start automatically. With this on in Settings → Device, the server starts again after a reboot

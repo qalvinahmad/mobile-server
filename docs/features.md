@@ -32,6 +32,11 @@ Status legend: **Working** · **Beta** · **Planned**
 | Node via nvm | Working | 18/20/22/24 catalog, PM2 on first install |
 | Go via official tarball | Working | GVM-style directory |
 | Python via uv | Working | Optional, per-project interpreters |
+| Rust via rustup | Working | Stable toolchain with a C linker |
+| Backend for supabase-js | Beta | Tables, auth, buckets, edge functions; no Realtime |
+| Docker images | Beta | Public arm64 images through proot, no isolation |
+| Load sharing between phones | Beta | Same network; copies do not share files |
+| Jev Ultrafast browser agent | Beta | Optional; own Chromium, needs two paid API keys |
 | Caddy as an alternative | Beta | Install and switch in Settings |
 | MariaDB | Working | `innodb_use_native_aio=0`, loopback only, local admin bootstrap |
 | PostgreSQL | Working | Supervised under the `postgres` user, loopback only |
@@ -107,7 +112,7 @@ Status legend: **Working** · **Beta** · **Planned**
 
 ## Known limits
 
-- No Docker, systemd, or kernel namespaces.
+- No Docker daemon, systemd, or kernel namespaces. [Docker images](containers.md) run without isolation.
 - No ports below 1024.
 - Android may kill child processes; raise the phantom process limit.
 - Battery optimisation must be disabled for reliable background operation.

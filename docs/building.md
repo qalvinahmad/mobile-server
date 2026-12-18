@@ -155,6 +155,11 @@ app/src/main/java/com/qalvinahmad/mobileserver/
 │   ├── Telegram.kt           Bot API client and queue
 │   ├── WorkerMonitor.kt      status of Supervisor programs
 │   ├── RuntimeManager.kt     install/discover runtimes
+│   ├── BackendManager.kt     keys and Studio of the backend
+│   ├── Registry.kt           Docker registry client
+│   ├── ContainerManager.kt   containers through proot
+│   ├── SecureChannel.kt      encrypted link between phones
+│   ├── ClusterManager.kt     pairing, copies, load balancer
 │   └── ServerController.kt   state, services, supervision
 ├── service/ServerService.kt  foreground service
 └── ui/                       Compose screens and components

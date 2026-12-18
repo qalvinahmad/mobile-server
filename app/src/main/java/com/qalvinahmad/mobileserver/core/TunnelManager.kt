@@ -539,6 +539,6 @@ class TunnelManager(
 
     companion object {
         /** Database and admin ports are intentionally blocked from the tunnel UI. */
-        private val BLOCKED_PORTS = setOf(2019, 3306, 5432)
+        private val BLOCKED_PORTS = setOf(2019, 3306, 5432, 3001, 9999, JevManager.PORT, 9222, ClusterManager.PORT)
     }
 }

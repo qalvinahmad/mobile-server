@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Backend Studio</title>
+<style>
+:root{--bg:#f6f6f6;--card:#fff;--ink:#1c1c1c;--dim:#5c5c5c;--line:#dedede;--accent:#f6821f;--link:#0051c3;--bad:#b3261e;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:4px;align-items:center;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line);overflow-x:auto}
+header b{margin-right:12px;white-space:nowrap}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:40px;padding:6px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent)}
+button.bad{color:var(--bad)}
+header button{border-color:transparent;white-space:nowrap}
+header button[aria-selected=true]{background:var(--bg);border-color:var(--line);font-weight:600}
+:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+h2{font-size:17px;margin:0 0 10px}
+input,select,textarea{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-width:0}
+textarea{width:100%;min-height:150px;font-family:ui-monospace,monospace;font-size:13px}
+.grow{flex:1;min-width:180px}
+.scroll{overflow:auto;max-height:65vh}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}
+th{position:sticky;top:0;background:var(--card)}
+.item{border-top:1px solid var(--line);padding:6px 0}
+.dim{color:var(--dim)}
+.err{color:var(--bad);white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header role="tablist"><b>Backend Studio</b></header>
+<main></main>
+<script>
+const $ = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids.filter((k) => k != null));
+  return e;
+};
+const main = document.querySelector("main"), head = document.querySelector("header");
+let key = sessionStorage.getItem("key") || "";
+
+async function call(path, opt = {}) {
+  const r = await fetch(path, { ...opt, headers: { authorization: "Bearer " + key, apikey: key, ...(opt.headers || {}) } });
+  const t = await r.text();
+  let d;
+  try { d = JSON.parse(t); } catch { d = t; }
+  if (!r.ok) throw Error(d.message || t || r.status);
+  return d;
+}
+const send = (path, body, method = "POST") =>
+  call(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+
+// psql prints NULL as an empty cell and an empty string as "".
+function csv(t) {
+  const rows = [];
+  let row = [], cell = "", quoted = false, was = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (t[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+    } else if (c === '"') { quoted = true; was = true; }
+    else if (c === "," || c === "\n") {
+      row.push(cell === "" && !was ? null : cell);
+      cell = ""; was = false;
+      if (c === "\n") { rows.push(row); row = []; }
+    } else cell += c;
+  }
+  return rows;
+}
+async function sql(text) {
+  const r = await send("/studio/sql", { sql: text });
+  if (!r.ok) throw Error(r.error);
+  return csv(r.csv);
+}
+const id = (s) => '"' + s.replace(/"/g, '""') + '"';
+const lit = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+
+const card = (title, ...kids) => $("section", { className: "card" }, title ? $("h2", {}, title) : null, ...kids);
+const error = (e) => $("p", { className: "err", role: "alert" }, e.message);
+const safe = (out, fn) => async (...a) => { try { await fn(...a); } catch (e) { out.replaceChildren(error(e)); } };
+function grid(rows, action) {
+  if (!rows.length) return $("p", { className: "dim" }, "Done. No rows.");
+  const [h, ...body] = rows;
+  const cell = (c) => $("td", { title: c ?? "" }, c ?? $("span", { className: "dim" }, "null"));
+  return $("div", { className: "scroll" }, $("table", {},
+    $("thead", {}, $("tr", {}, ...h.map((c) => $("th", {}, c ?? "")), action ? $("th") : null)),
+    $("tbody", {}, ...body.map((r) => $("tr", {}, ...r.map(cell), action ? $("td", {}, action(r, h)) : null)))));
+}
+
+async function tables() {
+  const out = $("div"), msg = $("div");
+  const list = (await sql("select tablename, rowsecurity from pg_tables where schemaname = 'public' order by 1")).slice(1);
+  const pick = $("select", { "aria-label": "Table", onchange: () => show() },
+    ...list.map((r) => $("option", { value: r[0] }, r[0] + (r[1] === "t" ? "" : " (RLS off)"))));
+  const show = safe(out, async () => {
+    const t = pick.value;
+    if (!t) return out.replaceChildren($("p", { className: "dim" }, "No tables yet."));
+    const on = list.find((r) => r[0] === t)[1] === "t", table = "public." + id(t);
+    const pk = (await sql(`select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey) where i.indisprimary and i.indrelid = ${lit(table)}::regclass`)).slice(1).map((r) => r[0]);
+    const rows = await sql(`select * from ${table} limit 200`);
+    const val = $("input", { placeholder: '{"title":"New row"}', "aria-label": "New row as JSON", className: "grow" });
+    const remove = (r, h) => $("button", { className: "bad", onclick: safe(msg, async () => {
+      if (!confirm("Delete this row?")) return;
+      await sql(`delete from ${table} where ` + pk.map((c) => `${id(c)} = ${lit(r[h.indexOf(c)])}`).join(" and "));
+      await show();
+    }) }, "Delete");
+    out.replaceChildren(
+      ...(on ? [] : [$("p", { className: "err" }, "Row level security is off: anyone with the anon key can read and change this table.")]),
+      $("div", { className: "row" }, val,
+        $("button", { className: "main", onclick: safe(msg, async () => { await send("/rest/v1/" + encodeURIComponent(t), JSON.parse(val.value)); await show(); }) }, "Insert"),
+        $("button", { onclick: safe(msg, async () => { await sql(`alter table ${table} ${on ? "disable" : "enable"} row level security`); tab("Tables"); }) }, on ? "Turn RLS off" : "Turn RLS on"),
+        $("button", { className: "bad", onclick: safe(msg, async () => {
+          if (confirm(`Delete table ${t} and all its rows?`)) { await sql(`drop table ${table}`); tab("Tables"); }
+        }) }, "Delete table")),
+      grid(rows, pk.length ? remove : null));
+  });
+  const name = $("input", { placeholder: "todos", "aria-label": "Table name" });
+  const cols = $("input", { placeholder: "title text, done boolean default false", "aria-label": "Columns", className: "grow" });
+  const create = safe(msg, async () => {
+    const table = "public." + id(name.value.trim());
+    await sql(`create table ${table} (id bigint generated always as identity primary key, created_at timestamptz not null default now()${cols.value.trim() ? ", " + cols.value : ""}); alter table ${table} enable row level security`);
+    tab("Tables");
+  });
+  main.replaceChildren(
+    card("Tables", $("div", { className: "row" }, pick), msg, out),
+    card("New table", $("div", { className: "row" }, name, cols, $("button", { className: "main", onclick: create }, "Create")),
+      $("p", { className: "dim" }, "id and created_at are added. Row level security starts on: add policies in SQL to let app users in.")));
+  show();
+}
+
+async function query() {
+  const out = $("div"), box = $("textarea", { "aria-label": "SQL", value: sessionStorage.getItem("sql") || "select now();" });
+  const run = safe(out, async () => {
+    sessionStorage.setItem("sql", box.value);
+    out.replaceChildren("Running…");
+    out.replaceChildren(grid(await sql(box.value)));
+  });
+  main.replaceChildren(card("SQL", box, $("div", { className: "row" }, $("button", { className: "main", onclick: run }, "Run")), out));
+}
+
+async function buckets() {
+  const out = $("div"), msg = $("div"), list = await call("/storage/v1/bucket");
+  const name = $("input", { placeholder: "photos", "aria-label": "Bucket name" }), pub = $("input", { type: "checkbox" });
+  const open = safe(msg, async (b, prefix = "") => {
+    const files = await send("/storage/v1/object/list/" + b.id, { prefix, limit: 1000 });
+    const full = (n) => (prefix ? prefix + "/" : "") + n;
+    const path = (n) => b.id + "/" + full(n).split("/").map(encodeURIComponent).join("/");
+    const up = $("input", { type: "file", multiple: true, "aria-label": "Files" });
+    const upload = safe(msg, async () => {
+      for (const f of up.files) {
+        await call("/storage/v1/object/" + path(f.name), { method: "POST", body: f, headers: { "content-type": f.type || "application/octet-stream", "x-upsert": "true" } });
+      }
+      await open(b, prefix);
+    });
+    const row = (f) => $("div", { className: "row item" }, $("span", { className: "grow" }, f.id ? f.name : f.name + "/"),
+      ...(f.id ? [
+        $("span", { className: "dim" }, (f.metadata.size / 1024).toFixed(1) + " KB"),
+        $("button", { onclick: safe(msg, async () => {
+          const s = await send("/storage/v1/object/sign/" + path(f.name), { expiresIn: 300 });
+          window.open("/storage/v1" + s.signedURL + "&download=", "_blank", "noopener");
+        }) }, "Download"),
+        $("button", { className: "bad", onclick: safe(msg, async () => {
+          if (!confirm(`Delete ${f.name}?`)) return;
+          await send("/storage/v1/object/" + b.id, { prefixes: [full(f.name)] }, "DELETE");
+          await open(b, prefix);
+        }) }, "Delete"),
+      ] : [$("button", { onclick: () => open(b, full(f.name)) }, "Open")]));
+    out.replaceChildren(card(b.id + "/" + prefix, $("div", { className: "row" },
+      prefix ? $("button", { onclick: () => open(b, prefix.split("/").slice(0, -1).join("/")) }, "Up") : null,
+      up, $("button", { className: "main", onclick: upload }, "Upload")), ...files.map(row)));
+  });
+  main.replaceChildren(card("Buckets",
+    ...list.map((b) => $("div", { className: "row item" }, $("button", { onclick: () => open(b) }, b.id),
+      $("span", { className: "dim grow" }, b.public ? "public" : "private"),
+      $("button", { className: "bad", onclick: safe(msg, async () => {
+        if (confirm(`Delete bucket ${b.id}?`)) { await call("/storage/v1/bucket/" + b.id, { method: "DELETE" }); tab("Buckets"); }
+      }) }, "Delete"))),
+    $("div", { className: "row item" }, name, $("label", { className: "row" }, pub, "Public"),
+      $("button", { className: "main", onclick: safe(msg, async () => {
+        await send("/storage/v1/bucket", { id: name.value.trim(), public: pub.checked });
+        tab("Buckets");
+      }) }, "Create")), msg), out);
+}
+
+async function functions() {
+  const list = await call("/studio/functions"), out = $("pre", { className: "scroll" });
+  const run = (f) => safe(out, async () => {
+    out.textContent = "Calling…";
+    const d = await send("/functions/v1/" + f.name, {});
+    out.textContent = typeof d === "string" ? d : JSON.stringify(d, null, 2);
+  });
+  main.replaceChildren(card("Edge functions",
+    ...list.map((f) => $("div", { className: "row item" }, $("b", { className: "grow" }, f.name),
+      $("span", { className: "dim" }, f.running ? "running" : "idle"), $("button", { onclick: run(f) }, "Call"))),
+    $("p", { className: "dim" }, "A function is a file /root/functions/<name>/index.ts. Write it from the Terminal or over SSH; changes apply on the next call. Secrets go in /root/functions/.env."), out));
+}
+
+const tabs = { Tables: tables, SQL: query, Buckets: buckets, Functions: functions };
+async function tab(name) {
+  for (const b of head.querySelectorAll("button")) b.setAttribute("aria-selected", b.textContent === name);
+  try { await tabs[name](); } catch (e) { main.replaceChildren(card("", error(e))); }
+}
+function login(note) {
+  const k = $("input", { type: "password", placeholder: "Service key", "aria-label": "Service key", className: "grow" });
+  main.replaceChildren(card("Sign in", $("p", { className: "dim" }, note || "Open Studio from the app, or paste the service key."),
+    $("div", { className: "row" }, k, $("button", { className: "main", onclick: () => { key = k.value.trim(); start(); } }, "Continue"))));
+}
+async function start() {
+  try { await call("/studio/functions"); } catch (e) { return login(e.message); }
+  sessionStorage.setItem("key", key);
+  head.replaceChildren($("b", {}, "Backend Studio"), ...Object.keys(tabs).map((n) => $("button", { role: "tab", onclick: () => tab(n) }, n)));
+  tab("Tables");
+}
+(async () => {
+  const code = new URLSearchParams(location.hash.slice(1)).get("code");
+  history.replaceState(null, "", location.pathname);
+  if (code) {
+    try { key = (await send("/studio/login", { code })).key; } catch (e) { return login(e.message); }
+  }
+  if (key) start(); else login();
+})();
+</script>
+</body>
+</html>

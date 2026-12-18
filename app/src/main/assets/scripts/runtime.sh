@@ -166,6 +166,107 @@ case "$KIND" in
     esac
     ;;
 
+  rust)
+    export RUSTUP_HOME=/root/.rustup CARGO_HOME=/root/.cargo
+    case "$ACTION" in
+      install)
+        apt_prepare
+        # cargo needs a C linker; many crates also look for OpenSSL through pkg-config.
+        apt-get install -y --no-install-recommends gcc libc6-dev pkg-config libssl-dev
+        if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
+          URL=https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-gnu/rustup-init
+          curl -fsSL "$URL" -o /tmp/rustup-init
+          EXPECTED="$(curl -fsSL "$URL.sha256" | cut -d' ' -f1)"
+          ACTUAL="$(sha256sum /tmp/rustup-init | cut -d' ' -f1)"
+          if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+            rm -f /tmp/rustup-init
+            echo "Rust install failed: rustup checksum mismatch"
+            exit 1
+          fi
+          chmod +x /tmp/rustup-init
+          /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$VER"
+          rm -f /tmp/rustup-init
+        else
+          "$CARGO_HOME/bin/rustup" toolchain install "$VER" --profile minimal
+        fi
+        for tool in cargo rustc rustup; do
+          ln -sf "$CARGO_HOME/bin/$tool" "/usr/local/bin/$tool"
+        done
+        rustc --version
+        echo "Rust $VER installed"
+        ;;
+      uninstall)
+        "$CARGO_HOME/bin/rustup" toolchain uninstall "$VER"
+        echo "Rust $VER removed"
+        ;;
+    esac
+    ;;
+
+  jev)
+    DEST=/root/jev-ultrafast
+    # Tested commit of https://github.com/browser-use/jev-ultrafast
+    COMMIT=86e0096bf086cc327dccfc365e6cf06af38ac7e6
+    case "$ACTION" in
+      install)
+        apt_prepare
+        apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation git gcc libc6-dev
+        if [ ! -x /root/.local/bin/uv ]; then
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+        fi
+        mkdir -p "$DEST"
+        cd "$DEST"
+        [ -d .git ] || git init -q
+        git fetch --depth 1 https://github.com/browser-use/jev-ultrafast.git "$COMMIT"
+        git checkout -q --force "$COMMIT"
+        # uv unpacks wheels with hard links and then renames the folder, which breaks the
+        # symlinks proot makes of them. So uv only supplies Python and the locked versions with
+        # their hashes; pip installs them, and the agent runs from its source folder.
+        UV=/root/.local/bin/uv
+        # Unpacking is slow under proot. Streaming it would time the download out and start over,
+        # so fetch the archive first.
+        export UV_PYTHON_CACHE_DIR=/tmp/uv-python UV_HTTP_TIMEOUT=300
+        "$UV" python install 3.12
+        rm -rf "$UV_PYTHON_CACHE_DIR"
+        "$UV" export --frozen --no-dev --no-emit-project -o /tmp/jev-requirements.txt >/dev/null
+        rm -rf .venv
+        "$("$UV" python find --managed-python 3.12)" -m venv .venv
+        .venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+          --require-hashes -r /tmp/jev-requirements.txt
+        rm -f /tmp/jev-requirements.txt
+        .venv/bin/python -c "import jev_ultrafast.demo"
+        mkdir -p /root/.avps
+        gcc -O2 -shared -fPIC -o /root/.avps/jev-shm.so "$(dirname "$0")/jev-shm.c" -ldl
+        cat > /root/.avps/jev.sh <<'EOF'
+#!/bin/bash
+# Runs a private headless Chromium and the Jev inspector. If one ends, both do, and the
+# app's supervisor starts them again.
+export BU_CDP_URL=http://127.0.0.1:9222 BH_TELEMETRY=0 BH_UPDATE_CHECK=0
+cd /root/jev-ultrafast || exit 1
+trap 'kill $(jobs -p) 2>/dev/null' EXIT
+# Chromium's own sandbox needs kernel namespaces, which proot does not have.
+LD_PRELOAD=/root/.avps/jev-shm.so /usr/lib/chromium/chromium-headless-shell \
+  --no-sandbox --disable-gpu --disable-dev-shm-usage \
+  --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+  --user-data-dir=/root/.avps/jev-chromium about:blank &
+.venv/bin/python -m jev_ultrafast.demo &
+wait -n
+exit 1
+EOF
+        echo "Jev Ultrafast installed"
+        ;;
+      uninstall)
+        rm -rf "$DEST" /root/.avps/jev.sh /root/.avps/jev-shm.so /root/.avps/jev-chromium
+        apt-get purge -y chromium-headless-shell || true
+        apt-get autoremove -y || true
+        echo "Jev Ultrafast removed"
+        ;;
+    esac
+    ;;
+
+  backend)
+    sh "$(dirname "$0")/backend.sh" "$ACTION"
+    ;;
+
   caddy)
     case "$ACTION" in
       install)

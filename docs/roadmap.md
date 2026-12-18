@@ -94,6 +94,12 @@
 
 - Opt-in automatic start after a reboot and after Android kills the app.
 
+## Unreleased
+
+- Rust runtime and projects.
+- Jev Ultrafast browser agent as an optional runtime.
+- Supabase-compatible backend, Docker images through proot, and load sharing between phones.
+
 ## Next
 
 - Verify the checksum of the downloaded Debian image.

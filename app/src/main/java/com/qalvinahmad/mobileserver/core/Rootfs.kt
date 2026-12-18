@@ -119,7 +119,7 @@ class Rootfs(private val ctx: Context, private val paths: Paths) {
         partial.mkdirs()
         try {
             XZInputStream(BufferedInputStream(archive.inputStream(), 1 shl 20)).use { xz ->
-                Tar(partial) { n -> report(Phase.Extracting(n)) }.extract(xz)
+                Tar(partial, onEntry = { n -> report(Phase.Extracting(n)) }).extract(xz)
             }
             configure(partial)
             File(partial, ".avps-ready").writeText("debian-bookworm\n")
@@ -179,7 +179,7 @@ class Rootfs(private val ctx: Context, private val paths: Paths) {
         }
     }
 
-    private fun dnsServers(): List<String> {
+    internal fun dnsServers(): List<String> {
         val found = runCatching {
             val cm = ctx.getSystemService(ConnectivityManager::class.java)
             val link = cm.activeNetwork?.let { cm.getLinkProperties(it) }
