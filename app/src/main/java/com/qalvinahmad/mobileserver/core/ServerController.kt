@@ -64,6 +64,8 @@ private data class ServiceDef(
     val env: Map<String, String> = emptyMap(),
     val direct: Boolean = false,
     val workdir: String = "/root",
+    /** Starts the process instead of [argv]. */
+    val launch: (() -> Process)? = null,
 )
 
 class ServerController(private val ctx: Context) {
@@ -93,8 +95,12 @@ class ServerController(private val ctx: Context) {
     val databases = DatabaseManager(ctx, paths, proot)
     val backups = BackupManager(paths, proot, projects, rootfs)
     val tunnels = TunnelManager(ctx, paths, secrets)
+    val jev = JevManager(paths, settings)
+    val backend = BackendManager(paths, settings)
+    val containers = ContainerManager(paths, proot, rootfs, ctx)
     val health = HealthMonitor(projects)
     val metrics = MetricsSampler(paths) { serverRootPids() }
+    val cluster = ClusterManager(ctx, paths, proot, projects, containers, runtimes, metrics, { secrets }, ::logActivity)
     val workers = WorkerMonitor(proot) { runners["supervisord"]?.pid() != null }
     val telegram = Telegram(runCatching { secrets }.getOrNull())
 
@@ -135,6 +141,19 @@ class ServerController(private val ctx: Context) {
         }
         projects.onChanged = { change, id -> handleProjectChange(change, id) }
         projects.onStopService = { id -> stopService(id) }
+        projects.otherPorts = { containers.state.value.map { it.port }.toSet() + cluster.ports() + settings.sshPort }
+        containers.takenPorts = {
+            projects.state.value.map { it.port }.toSet() + ProjectManager.RESERVED_PORTS + cluster.ports() + settings.sshPort
+        }
+        containers.onStop = { id -> stopService(id) }
+        containers.onChanged = { id, start ->
+            reconcile()
+            cluster.changed("container:$id")
+            if (start) {
+                stopService("container:$id")
+                startService("container:$id")
+            }
+        }
         schedules.onChanged = {
             reconcile()
             if (_state.value.running && schedules.jobs.value.any { it.enabled }) {
@@ -142,6 +161,8 @@ class ServerController(private val ctx: Context) {
             }
         }
         runtimes.onChanged = {
+            jev.refresh()
+            backend.refresh()
             reconcile()
             scope.launch { databases.refresh() }
         }
@@ -149,7 +170,9 @@ class ServerController(private val ctx: Context) {
             if (_state.value.running) startService("tunnel")
         }
         tunnels.onConnectorToken = { token -> setToken(token) }
+        cluster.onBalancer = { reloadWebServer() }
         metrics.start(scope)
+        cluster.start(scope) { _state.value.running }
         health.start(scope) { _state.value.running }
         telegram.start(scope)
         alerts.start(scope)
@@ -313,6 +336,30 @@ class ServerController(private val ctx: Context) {
         }
     }
 
+    fun setJevEnabled(enabled: Boolean) {
+        jev.setEnabled(enabled)
+        restartJev()
+        logActivity(if (enabled) "Jev Ultrafast enabled" else "Jev Ultrafast disabled")
+    }
+
+    /** Returns an error message, or null on success. */
+    fun saveJevKeys(typesafe: String, text: String): String? =
+        jev.saveKeys(typesafe, text).also { if (it == null) restartJev() }
+
+    fun setBackendEnabled(enabled: Boolean) {
+        backend.setEnabled(enabled)
+        if (!enabled) runners["backend"]?.stop()
+        reconcile()
+        if (enabled && _state.value.running) startService("backend")
+        logActivity(if (enabled) "Backend enabled" else "Backend disabled")
+    }
+
+    private fun restartJev() {
+        runners["jev"]?.stop()
+        reconcile()
+        if (jev.state.value.enabled && _state.value.running) startService("jev")
+    }
+
     fun installRootfs() {
         if (rootfsJob?.isActive == true || _state.value.installing) return
         rootfsJob = scope.launch {
@@ -402,6 +449,7 @@ class ServerController(private val ctx: Context) {
         settings.serverStartedAt = System.currentTimeMillis()
         settings.serverRunning = true
         _state.update { it.copy(running = true, localIp = localIp(), error = null) }
+        cluster.poke()
         if (startService) ServerService.start(ctx)
         for (def in buildDefs()) runner(def).start()
     }
@@ -413,6 +461,7 @@ class ServerController(private val ctx: Context) {
         if (_state.value.running) alerts.serverStopped()
         settings.serverRunning = false
         _state.update { it.copy(running = false) }
+        cluster.poke()
         ServerService.stop(ctx)
         logActivity("Server stopped")
     }
@@ -523,6 +572,11 @@ class ServerController(private val ctx: Context) {
 
     private fun handleProjectChange(change: ProjectChange, projectId: String?) {
         reconcile()
+        if (change == ProjectChange.UPDATED || change == ProjectChange.RESTARTED) {
+            projectId?.let { cluster.changed("project:$it") }
+        } else {
+            cluster.poke()
+        }
         if ((change == ProjectChange.CREATED || change == ProjectChange.STARTED) &&
             !_state.value.running && projects.state.value.any { it.enabled }
         ) {
@@ -737,6 +791,22 @@ class ServerController(private val ctx: Context) {
                 workdir = "/var/lib/postgresql",
             )
         }
+        if (backend.installed && backend.state.value.enabled) {
+            defs += ServiceDef(
+                "backend", "Backend", "Tables, auth, buckets, functions · port ${BackendManager.PORT}",
+                BackendManager.PORT, listOf("/bin/bash", "/root/.avps/backend/start.sh"),
+            )
+        }
+        for (container in containers.state.value.filter { it.enabled && it.ready }) {
+            defs += ServiceDef(
+                id = container.serviceId,
+                label = container.name,
+                detail = if (container.innerPort > 0) "Container · port ${container.port}" else "Container · ${container.image}",
+                port = container.port.takeIf { container.innerPort > 0 },
+                argv = emptyList(),
+                launch = { containers.start(container) },
+            )
+        }
         if (schedules.cronInstalled) {
             val active = schedules.jobs.value.count { it.enabled }
             if (active > 0) {
@@ -759,6 +829,13 @@ class ServerController(private val ctx: Context) {
                     "-o", "StrictModes=no",
                     "-o", "PasswordAuthentication=${if (settings.sshPasswordAuth) "yes" else "no"}",
                 ),
+            )
+        }
+        if (jev.installed && jev.state.value.enabled) {
+            defs += ServiceDef(
+                "jev", "Jev Ultrafast", "Browser agent · port ${JevManager.PORT}", JevManager.PORT,
+                listOf("/bin/bash", "/root/.avps/jev.sh"),
+                workdir = "/root/jev-ultrafast",
             )
         }
         if (token().isNotBlank() && File(paths.exe("cloudflared")).exists()) {
@@ -838,7 +915,7 @@ class ServerController(private val ctx: Context) {
                     set(SvcStatus.STARTING, "starting")
                     val startedAt = System.currentTimeMillis()
                     try {
-                        val p = if (def.direct) {
+                        val p = def.launch?.invoke() ?: if (def.direct) {
                             ProcessBuilder(def.argv).redirectErrorStream(true).start()
                         } else {
                             proot.start(def.argv, def.env, def.workdir)
@@ -970,6 +1047,11 @@ class ServerController(private val ctx: Context) {
             "cloudflared",
             "server.js",
             "app.py",
+            "chromium-headless-shell",
+            "jev_ultrafast",
+            "postgrest",
+            "./auth",
+            "gateway.ts",
             "/root/projects/",
         )
     }

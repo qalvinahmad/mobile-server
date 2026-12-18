@@ -585,7 +585,7 @@ internal fun ProjectDialog(
                         keyboardType = KeyboardType.Number,
                     )
                     Text(
-                        "Ports 1024–65535. 8080, 3000, 2222, 3306 and 5432 are reserved. " +
+                        "Ports 1024–65535. 8080, 3000, 2222, 3306, 5432, 8000 and a few internal ports are reserved. " +
                             "Changing it restarts the project.",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary,
@@ -779,13 +779,13 @@ private fun modesFor(runtime: ProjectRuntime): List<ProjectMode> = when (runtime
     ProjectRuntime.PHP -> listOf(ProjectMode.SITE, ProjectMode.DIRECT)
     ProjectRuntime.STATIC -> listOf(ProjectMode.SITE)
     ProjectRuntime.NODE -> listOf(ProjectMode.DIRECT, ProjectMode.PM2)
-    ProjectRuntime.PYTHON, ProjectRuntime.GO -> listOf(ProjectMode.DIRECT)
+    ProjectRuntime.PYTHON, ProjectRuntime.GO, ProjectRuntime.RUST -> listOf(ProjectMode.DIRECT)
     ProjectRuntime.WORKER -> listOf(ProjectMode.SUPERVISOR)
 }
 
 private fun defaultMode(runtime: ProjectRuntime): ProjectMode = when (runtime) {
     ProjectRuntime.PHP, ProjectRuntime.STATIC -> ProjectMode.SITE
-    ProjectRuntime.NODE, ProjectRuntime.PYTHON, ProjectRuntime.GO -> ProjectMode.DIRECT
+    ProjectRuntime.NODE, ProjectRuntime.PYTHON, ProjectRuntime.GO, ProjectRuntime.RUST -> ProjectMode.DIRECT
     ProjectRuntime.WORKER -> ProjectMode.SUPERVISOR
 }
 
@@ -793,6 +793,7 @@ private fun defaultCommand(runtime: ProjectRuntime, mode: ProjectMode): String =
     ProjectRuntime.NODE -> "node server.js"
     ProjectRuntime.PYTHON -> "python3 app.py"
     ProjectRuntime.GO -> "go run ."
+    ProjectRuntime.RUST -> "cargo run --release"
     ProjectRuntime.PHP ->
         if (mode == ProjectMode.DIRECT) "\"\$PHP_BIN\" -S 0.0.0.0:{port} -t {webroot}" else ""
     ProjectRuntime.WORKER, ProjectRuntime.STATIC -> ""

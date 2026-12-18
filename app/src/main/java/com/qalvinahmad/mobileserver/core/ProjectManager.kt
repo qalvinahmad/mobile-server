@@ -20,6 +20,7 @@ enum class ProjectRuntime(val label: String, val key: String) {
     NODE("Node.js", "node"),
     PYTHON("Python", "python"),
     GO("Go", "go"),
+    RUST("Rust", "rust"),
     WORKER("Worker", "worker"),
 }
 
@@ -57,7 +58,7 @@ data class Project(
 /**
  * Stores project definitions and generates the configuration that the supervisors need.
  *
- * PHP and static projects are nginx/Caddy virtual hosts. Node, Python and Go projects are
+ * PHP and static projects are nginx/Caddy virtual hosts. Node, Python, Go and Rust projects are
  * supervised processes. Supervisor projects become program blocks for supervisord, which
  * is itself a supervised process. Definitions live in app storage; generated files live
  * inside Debian.
@@ -87,6 +88,9 @@ class ProjectManager(
     /** Called after the project list or a project's generated files change. */
     var onChanged: ((ProjectChange, String?) -> Unit)? = null
 
+    /** Ports used by something other than projects and the built-in services. */
+    var otherPorts: () -> Set<Int> = { emptySet() }
+
     /** Stops a supervised project process before its definition is rewritten or removed. */
     var onStopService: ((String) -> Unit)? = null
 
@@ -115,6 +119,7 @@ class ProjectManager(
         if (normalizedMode != ProjectMode.SUPERVISOR) {
             if (safePort !in 1024..65535) return "Port must be between 1024 and 65535."
             if (safePort in RESERVED_PORTS) return "Port $safePort is reserved."
+            if (safePort in otherPorts()) return "Port $safePort is already used."
             if (_projects.value.any { it.port == safePort }) return "Port $safePort is already used by a project."
         }
         val safeWebRoot = sanitizeWebRoot(webRoot, runtime)
@@ -154,6 +159,36 @@ class ProjectManager(
         return null
     }
 
+    /** Adds a project whose files are already in place, for another phone. */
+    internal fun host(
+        name: String,
+        slug: String,
+        runtime: ProjectRuntime,
+        version: String,
+        mode: ProjectMode,
+        webRoot: String,
+        command: String,
+        port: Int?,
+    ): Project {
+        val project = Project(
+            id = UUID.randomUUID().toString().take(8),
+            name = "${name.take(40)} (copy)",
+            slug = slug,
+            runtime = runtime,
+            version = version,
+            path = "/root/projects/$slug",
+            webRoot = sanitizeWebRoot(webRoot, runtime) ?: ".",
+            command = command,
+            port = port ?: nextPort(),
+            mode = normalizeMode(runtime, mode),
+            enabled = false,
+        )
+        _projects.update { it + project }
+        save()
+        onChanged?.invoke(ProjectChange.CREATED, project.id)
+        return project
+    }
+
     /**
      * Rewrites a project in place. The running process is stopped first, then the new
      * command, port, runtime, or mode is applied and started again.
@@ -178,6 +213,7 @@ class ProjectManager(
         if (normalizedMode != ProjectMode.SUPERVISOR) {
             if (safePort !in 1024..65535) return "Port must be between 1024 and 65535."
             if (safePort in RESERVED_PORTS) return "Port $safePort is reserved."
+            if (safePort in otherPorts()) return "Port $safePort is already used."
             if (_projects.value.any { it.id != id && it.port == safePort }) {
                 return "Port $safePort is already used by a project."
             }
@@ -264,7 +300,7 @@ class ProjectManager(
     }
 
     fun nextPort(): Int {
-        val used = _projects.value.map { it.port }.toSet() + RESERVED_PORTS
+        val used = _projects.value.map { it.port }.toSet() + RESERVED_PORTS + otherPorts()
         return (8081..8999).firstOrNull { it !in used } ?: 8090
     }
 
@@ -485,6 +521,7 @@ class ProjectManager(
                 "/root/.nvm/versions/node/v${project.version}/bin"
             }
             ProjectRuntime.GO -> "/root/.gvm/versions/go${project.version}/bin"
+            ProjectRuntime.RUST -> "/root/.cargo/bin"
             ProjectRuntime.PYTHON -> File(paths.rootfs, "root/.local/share/uv/python")
                 .listFiles()
                 ?.firstOrNull { it.name.contains(project.version) }
@@ -509,6 +546,9 @@ class ProjectManager(
             put("NODE_ENV", "production")
             if (project.runtime == ProjectRuntime.PHP && project.version.isNotBlank()) {
                 put("PHP_BIN", "/usr/bin/php${project.version}")
+            }
+            if (project.runtime == ProjectRuntime.RUST && project.version.isNotBlank()) {
+                put("RUSTUP_TOOLCHAIN", project.version)
             }
         }
     }
@@ -548,6 +588,7 @@ class ProjectManager(
         ProjectRuntime.NODE -> runtimes.installed(RuntimeKind.NODE)
         ProjectRuntime.PYTHON -> runtimes.installed(RuntimeKind.PYTHON)
         ProjectRuntime.GO -> runtimes.installed(RuntimeKind.GO)
+        ProjectRuntime.RUST -> runtimes.installed(RuntimeKind.RUST)
         ProjectRuntime.STATIC, ProjectRuntime.WORKER -> listOf("")
     }
 
@@ -556,6 +597,7 @@ class ProjectManager(
         ProjectRuntime.NODE -> runtimes.defaultVersion(RuntimeKind.NODE)
         ProjectRuntime.PYTHON -> runtimes.installed(RuntimeKind.PYTHON).lastOrNull()
         ProjectRuntime.GO -> runtimes.defaultVersion(RuntimeKind.GO)
+        ProjectRuntime.RUST -> runtimes.installed(RuntimeKind.RUST).lastOrNull()
         ProjectRuntime.STATIC, ProjectRuntime.WORKER -> ""
     }.orEmpty()
 
@@ -696,6 +738,49 @@ class ProjectManager(
                     """.trimIndent() + "\n",
                 )
             }
+            ProjectRuntime.RUST -> {
+                File(dir, "src").mkdirs()
+                File(dir, "Cargo.toml").writeText(
+                    """
+                    [package]
+                    name = "app"
+                    version = "0.1.0"
+                    edition = "2021"
+                    """.trimIndent() + "\n",
+                )
+                File(dir, ".gitignore").writeText("/target\n")
+                File(dir, "src/main.rs").writeText(
+                    """
+                    use std::io::{BufRead, BufReader, Write};
+                    use std::net::{TcpListener, TcpStream};
+
+                    fn handle(mut stream: TcpStream) -> std::io::Result<()> {
+                        for line in BufReader::new(stream.try_clone()?).lines() {
+                            if line?.is_empty() {
+                                break;
+                            }
+                        }
+                        let body = r#"{"app": "${project.name}", "runtime": "rust"}"#;
+                        write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                    }
+
+                    fn main() -> std::io::Result<()> {
+                        let port = std::env::var("PORT").unwrap_or_else(|_| "3000".into());
+                        let listener = TcpListener::bind(format!("0.0.0.0:{port}"))?;
+                        println!("listening on {port}");
+                        for stream in listener.incoming().flatten() {
+                            std::thread::spawn(move || handle(stream));
+                        }
+                        Ok(())
+                    }
+                    """.trimIndent() + "\n",
+                )
+            }
             ProjectRuntime.WORKER -> Unit
         }
     }
@@ -704,6 +789,7 @@ class ProjectManager(
         ProjectRuntime.NODE -> "node server.js"
         ProjectRuntime.PYTHON -> "python3 app.py"
         ProjectRuntime.GO -> "go run ."
+        ProjectRuntime.RUST -> "cargo run --release"
         ProjectRuntime.PHP ->
             if (mode == ProjectMode.DIRECT) "\"\$PHP_BIN\" -S 0.0.0.0:{port} -t {webroot}" else ""
         ProjectRuntime.WORKER, ProjectRuntime.STATIC -> ""
@@ -715,7 +801,7 @@ class ProjectManager(
         ProjectRuntime.STATIC -> ProjectMode.SITE
         ProjectRuntime.WORKER -> ProjectMode.SUPERVISOR
         ProjectRuntime.NODE -> if (mode == ProjectMode.PM2) ProjectMode.PM2 else ProjectMode.DIRECT
-        ProjectRuntime.PYTHON, ProjectRuntime.GO -> ProjectMode.DIRECT
+        ProjectRuntime.PYTHON, ProjectRuntime.GO, ProjectRuntime.RUST -> ProjectMode.DIRECT
     }
 
     private fun sanitizeWebRoot(value: String, runtime: ProjectRuntime): String? {
@@ -889,6 +975,6 @@ class ProjectManager(
     private fun shQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
     companion object {
-        private val RESERVED_PORTS = setOf(8080, 3000, 2222, 3306, 5432, 2019)
+        internal val RESERVED_PORTS = setOf(8080, 3000, 2222, 3306, 5432, 2019, BackendManager.PORT, 3001, 9999, JevManager.PORT, 9222, ClusterManager.PORT)
     }
 }

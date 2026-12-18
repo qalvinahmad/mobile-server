@@ -51,6 +51,49 @@ class Proot(private val ctx: Context, private val paths: Paths) {
         return pb.start()
     }
 
+    /**
+     * Runs a command in another root filesystem, such as an unpacked container image.
+     * [ids] is the `uid:gid` the program believes it has, null for root. [exists] tells whether
+     * a path is a file in that filesystem.
+     */
+    fun startIn(
+        root: File,
+        argv: List<String>,
+        env: Map<String, String>,
+        workdir: String,
+        ids: String?,
+        binds: List<String>,
+        preload: String,
+        exists: (String) -> Boolean,
+    ): Process {
+        val command = mutableListOf(paths.exe("proot"))
+        command += if (ids == null) listOf("-0") else listOf("-i", ids)
+        command += listOf("--link2symlink", "--kill-on-exit", "--sysvipc", "-r", root.path, "-w", workdir)
+        for (bind in binds) command += listOf("-b", bind)
+        val envTool = listOf("/usr/bin/env", "/bin/env").firstOrNull(exists)
+        val builder = ProcessBuilder().directory(paths.files).redirectErrorStream(true)
+        if (envTool != null) {
+            command += listOf(envTool, "-i")
+            for ((k, v) in env) command += "$k=$v"
+            command += "LD_PRELOAD=${listOfNotNull(preload, env["LD_PRELOAD"]).joinToString(":")}"
+            command += argv
+        } else {
+            // Images with nothing but one program. The variables have to pass through proot
+            // itself, so those that change how Android loads proot stay out.
+            builder.environment().clear()
+            builder.environment().putAll(env.filterKeys { !it.startsWith("LD_") })
+            val program = argv.first()
+            command += if ('/' in program) program else {
+                env["PATH"].orEmpty().split(':').map { "$it/$program" }.firstOrNull(exists)
+                    ?: throw IOException("$program is not in the image.")
+            }
+            command += argv.drop(1)
+        }
+        builder.command(command)
+        builder.environment().putAll(processEnv())
+        return builder.start()
+    }
+
     /** Runs a command and streams its merged output line by line. Returns the exit code. */
     fun run(
         argv: List<String>,

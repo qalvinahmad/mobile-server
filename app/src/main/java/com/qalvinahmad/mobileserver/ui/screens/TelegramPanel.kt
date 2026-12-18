@@ -207,18 +207,20 @@ private fun ToggleRow(
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
     placeholder: String,
     secret: Boolean = false,
+    lines: Int = 1,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
+        singleLine = lines == 1,
+        maxLines = lines,
         label = { Text(label) },
         placeholder = { Text(placeholder, color = TextSecondary.copy(alpha = 0.7f)) },
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,

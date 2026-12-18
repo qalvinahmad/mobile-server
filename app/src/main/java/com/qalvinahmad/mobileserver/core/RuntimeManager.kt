@@ -16,11 +16,14 @@ enum class RuntimeKind(val label: String, val key: String) {
     NODE("Node.js", "node"),
     GO("Go", "go"),
     PYTHON("Python", "python"),
+    RUST("Rust", "rust"),
     CADDY("Caddy", "caddy"),
     MARIADB("MariaDB", "mariadb"),
     POSTGRES("PostgreSQL", "postgres"),
     SSH("OpenSSH", "ssh"),
     SUPERVISOR("Supervisor", "supervisor"),
+    BACKEND("Backend", "backend"),
+    JEV("Jev Ultrafast", "jev"),
 }
 
 data class RuntimeUi(
@@ -188,11 +191,12 @@ class RuntimeManager(
     }
 
     private fun ensureScript() {
-        val script = File(paths.scripts, "runtime.sh")
-        ctx.assets.open("scripts/runtime.sh").use { input ->
-            script.outputStream().use { input.copyTo(it) }
+        for (name in ctx.assets.list("scripts").orEmpty()) {
+            ctx.assets.open("scripts/$name").use { input ->
+                File(paths.scripts, name).outputStream().use { input.copyTo(it) }
+            }
         }
-        script.setExecutable(true)
+        File(paths.scripts, "runtime.sh").setExecutable(true)
     }
 
     private fun append(line: String) {
@@ -277,6 +281,21 @@ class RuntimeManager(
                 )
             }
 
+        File(paths.rootfs, "root/.rustup/toolchains").listFiles()
+            ?.filter { File(it, "bin/cargo").exists() }
+            ?.map { it.name.removeSuffix("-aarch64-unknown-linux-gnu") }
+            ?.sorted()
+            ?.forEach { version ->
+                list += RuntimeUi(
+                    id = idOf(RuntimeKind.RUST, version),
+                    kind = RuntimeKind.RUST,
+                    version = version,
+                    label = "Rust $version",
+                    installed = true,
+                    detail = "/root/.cargo/bin/cargo",
+                )
+            }
+
         if (File(paths.rootfs, "usr/local/bin/caddy").exists()) {
             list += RuntimeUi("caddy", RuntimeKind.CADDY, "2.10.0", "Caddy", true, detail = "/usr/local/bin/caddy")
         }
@@ -298,6 +317,18 @@ class RuntimeManager(
         if (File(paths.rootfs, "usr/bin/supervisord").exists()) {
             list += RuntimeUi("supervisor", RuntimeKind.SUPERVISOR, "system", "Supervisor", true, detail = "/usr/bin/supervisord")
         }
+        if (File(paths.rootfs, BackendManager.LAUNCHER).exists()) {
+            list += RuntimeUi(
+                idOf(RuntimeKind.BACKEND, BACKEND_VERSION), RuntimeKind.BACKEND, BACKEND_VERSION,
+                "Backend", true, detail = "/root/.avps/backend",
+            )
+        }
+        if (File(paths.rootfs, JevManager.LAUNCHER).exists()) {
+            list += RuntimeUi(
+                idOf(RuntimeKind.JEV, JEV_VERSION), RuntimeKind.JEV, JEV_VERSION,
+                "Jev Ultrafast $JEV_VERSION", true, detail = "/root/jev-ultrafast",
+            )
+        }
         return list
     }
 
@@ -306,7 +337,10 @@ class RuntimeManager(
         RuntimeKind.NODE -> listOf("18", "20", "22", "24")
         RuntimeKind.GO -> listOf("1.22.12", "1.23.6", "1.24.4")
         RuntimeKind.PYTHON -> listOf("3.10", "3.11", "3.12", "3.13")
+        RuntimeKind.RUST -> listOf("stable")
         RuntimeKind.CADDY -> listOf("2.10.0")
+        RuntimeKind.BACKEND -> listOf(BACKEND_VERSION)
+        RuntimeKind.JEV -> listOf(JEV_VERSION)
         RuntimeKind.MARIADB, RuntimeKind.POSTGRES, RuntimeKind.SSH, RuntimeKind.SUPERVISOR -> listOf("")
     }
 
@@ -317,10 +351,21 @@ class RuntimeManager(
         RuntimeKind.NODE -> "Node $version"
         RuntimeKind.GO -> "Go $version"
         RuntimeKind.PYTHON -> "Python $version"
+        RuntimeKind.RUST -> "Rust $version"
         RuntimeKind.CADDY -> "Caddy"
         RuntimeKind.MARIADB -> "MariaDB"
         RuntimeKind.POSTGRES -> "PostgreSQL"
         RuntimeKind.SSH -> "OpenSSH"
         RuntimeKind.SUPERVISOR -> "Supervisor"
+        RuntimeKind.BACKEND -> "Backend"
+        RuntimeKind.JEV -> "Jev Ultrafast"
+    }
+
+    private companion object {
+        /** The commit this stands for is pinned in runtime.sh. */
+        const val JEV_VERSION = "0.1.0"
+
+        /** Raise it when backend.sh or its files change. */
+        const val BACKEND_VERSION = "1"
     }
 }

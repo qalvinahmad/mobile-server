@@ -17,6 +17,7 @@ data class BackupResult(
 /**
  * Archives project files, the project manifest, and MariaDB dumps into one `.tar.gz`.
  *
+ * `.l2s.*` is how proot stores hard links; tar cannot open those, and reads the linked files fine.
  * Project dependency folders (`node_modules`, `vendor`, `.git`) are skipped because they are
  * large and reproducible. Restoring overwrites project folders with the archive contents and
  * imports the manifest, so the app regenerates nginx/Caddy/supervisor config afterwards.
@@ -54,7 +55,7 @@ class BackupManager(
                   done
             fi
             tar -czf "${'$'}B/${name}" \
-              --exclude='*/node_modules' --exclude='*/vendor' --exclude='*/.git' \
+              --exclude='*/node_modules' --exclude='*/vendor' --exclude='*/.git' --exclude='.l2s.*' \
               -C /root/projects . \
               -C "${'$'}B/stage" manifest.json db
             echo "DBS=${'$'}(ls -1 "${'$'}B/stage/db" 2>/dev/null | wc -l)"

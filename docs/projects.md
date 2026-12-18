@@ -13,10 +13,10 @@ Tap **New** and fill in:
 | Field | Meaning |
 | --- | --- |
 | Name | Display name. Also becomes the folder slug. |
-| Runtime | PHP, Static, Node.js, Python, Go, or Worker. |
+| Runtime | PHP, Static, Node.js, Python, Go, Rust, or Worker. |
 | Version | Installed runtime version. Not shown for Static and Worker. |
 | Process mode | Site, Direct, PM2, or Supervisor, depending on the runtime. |
-| Port | 1024–65535. 8080, 3000, 2222, 3306, 5432, and 2019 are reserved. |
+| Port | 1024–65535. 8080, 3000, 2222, 3306, 5432, 2019, 8000, 3001, 8766, 8790, 9222, and 9999 are reserved. |
 | Web root | PHP and Static only. `public` for Laravel, `.` for the project root. |
 | Start command | Direct, PM2, and Worker projects. `PORT` and `HOST` are injected. |
 | Git URL | Optional. Clones into the folder instead of writing a starter app. |
@@ -48,6 +48,7 @@ program is restarted so the new launcher script takes effect immediately.
 | Node.js | PM2 | `pm2-runtime start ecosystem.config.js` |
 | Python | Direct | `/bin/sh -c "<command>"` with the selected Python on `PATH` |
 | Go | Direct | `/bin/sh -c "<command>"` with the selected Go on `PATH` |
+| Rust | Direct | `/bin/sh -c "<command>"` with cargo on `PATH`; compiles on the first start |
 | Worker | Supervisor | `supervisord` runs a generated program block |
 
 ## Generated files
@@ -173,4 +174,4 @@ example an SSH key in `/root/.ssh`.
   the app puts the selected version first on `PATH`.
 - PM2 keeps its own daemon state in `/root/.pm2`. Removing a project does not run
   `pm2 delete`; use the terminal if you need to clean it.
-- No Docker, systemd, or custom domains without the tunnel.
+- No systemd, and [Docker images](containers.md) run without isolation. No custom domains without the tunnel.

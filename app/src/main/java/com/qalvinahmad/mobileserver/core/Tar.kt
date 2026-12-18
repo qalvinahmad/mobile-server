@@ -18,7 +18,12 @@ import java.io.InputStream
  *
  * Adapted from Homedroid (GPL-3.0), https://github.com/sudiptacmd/homedroid
  */
-class Tar(private val root: File, private val onEntry: (Int) -> Unit = {}) {
+class Tar(
+    private val root: File,
+    /** The streams are layers of a container image, where `.wh.` files delete what earlier layers had. */
+    private val layers: Boolean = false,
+    private val onEntry: (Int) -> Unit = {},
+) {
     private val rootPath = root.canonicalPath
     private var entries = 0
 
@@ -28,6 +33,7 @@ class Tar(private val root: File, private val onEntry: (Int) -> Unit = {}) {
         var longName: String? = null
         var longLink: String? = null
         var pax: Map<String, String> = emptyMap()
+        val written = HashSet<String>()
         while (true) {
             if (!readFully(input, header)) return
             if (header.all { it == 0.toByte() }) return
@@ -54,9 +60,28 @@ class Tar(private val root: File, private val onEntry: (Int) -> Unit = {}) {
                 skip(input, size)
                 continue
             }
+            val base = rel.substringAfterLast('/')
+            if (layers && base.startsWith(".wh.")) {
+                skip(input, size)
+                val parent = rel.substringBeforeLast('/', "")
+                if (base == ".wh..wh..opq") {
+                    val dir = resolve(parent, followLast = true)
+                    dir.list()?.map { File(dir, it) }?.filter { it.path !in written }?.forEach { deleteHost(it) }
+                } else {
+                    val name = base.removePrefix(".wh.")
+                    val target = resolve("$parent/$name", followLast = false)
+                    if (name !in listOf("", ".", "..") && target.path !in written) deleteHost(target)
+                }
+                continue
+            }
             entries++
             if (entries % 250 == 0) onEntry(entries)
             val target = resolve(rel, followLast = false)
+            if (layers) {
+                // A folder counts as written once this layer puts something in it.
+                var path: File? = target
+                while (path != null && path.path != rootPath && written.add(path.path)) path = path.parentFile
+            }
             when (type) {
                 '5' -> {
                     if (!isDir(target)) {
@@ -95,7 +120,7 @@ class Tar(private val root: File, private val onEntry: (Int) -> Unit = {}) {
     }
 
     /** Resolves an archive path to a host file, following symlinks as if [root] were "/". */
-    private fun resolve(rel: String, followLast: Boolean): File {
+    internal fun resolve(rel: String, followLast: Boolean): File {
         var current = rootPath
         val pending = ArrayDeque(rel.split('/').filter { it.isNotEmpty() })
         var hops = 0

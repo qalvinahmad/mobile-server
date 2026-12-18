@@ -9,7 +9,7 @@ opening a port on your router.
 | Screen | What it does |
 | --- | --- |
 | **Home** | Start and stop the server, live CPU, memory, storage and network |
-| **Services** | Processes, workers, runtimes, databases and scheduled jobs |
+| **Services** | Processes, workers, containers, devices, runtimes, databases and scheduled jobs |
 | **Projects** | Sites, apps and workers, each with its own port and runtime |
 | **Terminal** | A real shell inside Debian |
 | **Tunnel** | Cloudflare Tunnel connector and public routes |
@@ -51,6 +51,7 @@ for signed releases.
 - [Features](docs/features.md)
 - [Telegram alerts](docs/alerts.md)
 - [Design system](docs/design.md)
+- [Backend](docs/backend.md), [Containers](docs/containers.md), [Several phones](docs/devices.md)
 - [Projects](docs/projects.md), [Runtimes](docs/runtimes.md), [Schedules](docs/schedules.md)
 - [Tunnel](docs/tunnel.md), [Backup](docs/backup.md), [Terminal](docs/terminal.md)
 - [Android background limits](docs/android.md), [Troubleshooting](docs/troubleshooting.md)

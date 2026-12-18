@@ -60,6 +60,20 @@ go version
 uv python list
 ```
 
+## Rust
+
+- Optional; not installed by default. Installs the `stable` toolchain with rustup's minimal
+  profile, plus `gcc`, `pkg-config` and the OpenSSL headers that many crates need.
+- The rustup installer's checksum is verified before it runs.
+- `cargo`, `rustc` and `rustup` are linked into `/usr/local/bin`.
+- A project runs `cargo run --release` by default. The first start compiles, which can take
+  minutes on a phone; the port answers only after that.
+
+```sh
+cargo --version
+rustup update stable
+```
+
 ## Caddy
 
 - Alternative web server on port 8080.
@@ -160,6 +174,30 @@ supervisord -c /etc/supervisor/supervisord.conf
 supervisorctl status
 ```
 
+## Jev Ultrafast
+
+[Jev Ultrafast](https://github.com/browser-use/jev-ultrafast) is a browser agent: give it a goal
+and it clicks and types in a web page. The app installs a fixed, tested commit, Debian's headless
+Chromium and a Python from uv. A small library, compiled during installation from `jev-shm.c`, lets
+Chromium's shared memory work under proot; without it Chromium stops at startup.
+
+1. Install it from **Services → Runtimes**.
+2. Paste your **TypeSafe API key** and **Text model API key** (OpenRouter) in its card and tap
+   **Save keys**. Both services charge for use.
+3. Turn on **Run with the server** and start the server.
+4. Tap **Open**. The page is at `http://127.0.0.1:8766` in the phone's own browser.
+
+- The page only answers on the phone itself, and the app refuses to publish ports 8766 and 9222
+  through the tunnel. Whoever reaches them controls the browser and spends your credit.
+- Port 9222 is Chromium's control port. Other apps on the phone can reach it while Jev runs.
+- Chromium's sandbox needs kernel namespaces, which proot does not have, so it is off. A
+  malicious page has an easier way into the app's files. Use it on sites you trust, and do not
+  sign in to important accounts with it.
+- The keys are in `/root/jev-ultrafast/.env`, readable only by the app. They are not part of
+  backups or exported logs.
+- Chromium keeps using memory while this is on. Turn it off when you do not need it.
+- The model, its URL and other options can be changed in the same `.env` file.
+
 ## Where versions are stored
 
 | Runtime | Path |
@@ -168,6 +206,8 @@ supervisorctl status
 | Node | `/root/.nvm/versions/node/v<version>` |
 | Go | `/root/.gvm/versions/go<version>` |
 | Python | `/root/.local/share/uv/python/` |
+| Rust | `/root/.rustup/toolchains/`, `/root/.cargo` |
+| Jev Ultrafast | `/root/jev-ultrafast`, `/root/.avps/jev-chromium` |
 | Caddy | `/usr/local/bin/caddy`, `/etc/caddy/Caddyfile` |
 | MariaDB | `/usr/sbin/mariadbd`, `/var/lib/mysql` |
 | PostgreSQL | `/usr/lib/postgresql/<version>`, `/var/lib/postgresql` |

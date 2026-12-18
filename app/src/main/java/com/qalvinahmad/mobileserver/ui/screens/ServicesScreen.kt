@@ -69,15 +69,17 @@ fun ServicesScreen(state: ServerState, controller: ServerController) {
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            ScreenTitle("Services", "Processes, workers, runtimes, databases and schedules.")
+            ScreenTitle("Services", "Processes, workers, containers, devices, runtimes, databases and schedules.")
             Spacer(Modifier.height(14.dp))
-            SegmentedRow(listOf("Processes", "Workers", "Runtimes", "Databases", "Schedules"), mode) { mode = it }
+            SegmentedRow(listOf("Processes", "Workers", "Containers", "Devices", "Runtimes", "Databases", "Schedules"), mode) { mode = it }
         }
         when (mode) {
             0 -> ServicesList(state, controller)
             1 -> WorkersSection(state, controller)
-            2 -> RuntimesList(controller)
-            3 -> DatabasesList(state, controller)
+            2 -> ContainersSection(state, controller)
+            3 -> DevicesSection(state, controller)
+            4 -> RuntimesList(controller)
+            5 -> DatabasesList(state, controller)
             else -> SchedulesSection(state, controller)
         }
     }
@@ -301,6 +303,9 @@ private fun RuntimeCard(
             }
         }
 
+        if (kind == RuntimeKind.BACKEND && entries.isNotEmpty()) BackendPanel(controller)
+        if (kind == RuntimeKind.JEV && entries.isNotEmpty()) JevPanel(controller)
+
         if (available.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             FlowRow(
@@ -362,9 +367,12 @@ private fun description(kind: RuntimeKind): String = when (kind) {
     RuntimeKind.NODE -> "Node versions come from nvm. The stack's Node 22 at /usr/local/bin/node keeps running the demo app."
     RuntimeKind.GO -> "Official Go arm64 tarballs, kept in a GVM-style directory."
     RuntimeKind.PYTHON -> "Optional. Uses uv with python-build-standalone; projects pick their own interpreter."
+    RuntimeKind.RUST -> "Optional. The stable toolchain from rustup, with the C linker that cargo needs."
     RuntimeKind.CADDY -> "A second web server. Switch to it in Settings; nginx stays installed."
     RuntimeKind.MARIADB -> "MySQL-compatible database, bound to 127.0.0.1. Experimental under proot."
     RuntimeKind.POSTGRES -> "Supervised SQL on 127.0.0.1:5432. Credentials are in /root/.avps/postgres.cnf."
     RuntimeKind.SSH -> "OpenSSH server for remote shell access. Enable and set the port in Settings."
     RuntimeKind.SUPERVISOR -> "Runs Laravel queue workers and other long-lived commands for projects."
+    RuntimeKind.BACKEND -> "Tables with a REST API, sign-in, file buckets and edge functions on port 8000, for apps that use supabase-js. Also installs PostgreSQL."
+    RuntimeKind.JEV -> "Browser agent by Browser Use, with its own Chromium. Needs a TypeSafe and an OpenRouter API key; both are paid services."
 }

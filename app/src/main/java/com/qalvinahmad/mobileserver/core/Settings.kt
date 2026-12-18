@@ -26,6 +26,14 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("ssh_password_auth", false)
         set(value) = prefs.edit().putBoolean("ssh_password_auth", value).apply()
 
+    var jevEnabled: Boolean
+        get() = prefs.getBoolean("jev_enabled", false)
+        set(value) = prefs.edit().putBoolean("jev_enabled", value).apply()
+
+    var backendEnabled: Boolean
+        get() = prefs.getBoolean("backend_enabled", true)
+        set(value) = prefs.edit().putBoolean("backend_enabled", value).apply()
+
     var mariadbEnabled: Boolean
         get() = prefs.getBoolean("mariadb_enabled", false)
         set(value) = prefs.edit().putBoolean("mariadb_enabled", value).apply()
