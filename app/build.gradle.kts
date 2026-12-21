@@ -34,8 +34,8 @@ android {
         applicationId = "com.qalvinahmad.mobileserver"
         minSdk = 29
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.9.0"
+        versionCode = 13
+        versionName = "0.10.0"
         buildConfigField("String", "TELEGRAM_API", "\"https://api.telegram.org\"")
         buildConfigField("String", "RELEASES_API", "\"https://api.github.com/repos/qalvinahmad/mobile-server\"")
     }

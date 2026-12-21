@@ -19,6 +19,9 @@ Status legend: **Working** · **Beta** · **Planned**
 | Traffic per project | Beta | Sites only, from access logs; apps on their own port are not measured |
 | Traffic export | Working | CSV per day and month, server and sites |
 | Traffic limits | Working | Per second, minute and hour; warns, does not block |
+| Smart resource management | Working | Slows, then pauses heavy services on heat, low battery or full memory; see [resources](resources.md) |
+| Uptime analytics | Working | Per service, project and phone; monthly availability, downtime history, restarts, response time; see [uptime](uptime.md) |
+| Self-healing | Working | Failed services tried again after 5, 15 and 30 minutes |
 | Base CLI tools | Working | `sudo`, `curl`, `wget`, `nano`, `git`, `unzip`, `zip`, `xz`, `procps` |
 | Terminal with a real PTY | Working | `script` + bash, ANSI stripped |
 | Terminal IME layout | Working | Keyboard sits above the input |
@@ -40,7 +43,7 @@ Status legend: **Working** · **Beta** · **Planned**
 | Rust via rustup | Working | Stable toolchain with a C linker |
 | Backend for supabase-js | Beta | Tables, auth, buckets, edge functions; no Realtime |
 | Docker images | Beta | Public arm64 images through proot, no isolation |
-| Load sharing between phones | Beta | Same network; copies do not share files |
+| Load sharing between phones | Beta | Same network; copies do not share files; node health, failover and requests per phone |
 | Jev Ultrafast browser agent | Beta | Optional; own Chromium, needs two paid API keys |
 | Caddy as an alternative | Beta | Install and switch in Settings |
 | MariaDB | Working | `innodb_use_native_aio=0`, loopback only, local admin bootstrap |
@@ -99,7 +102,12 @@ Status legend: **Working** · **Beta** · **Planned**
 | Log rotation | Working | 2 MB per file, one `.1` kept |
 | Manifest export/import | Working | Settings → Projects, JSON |
 | Project backup | Working | `.tar.gz` with manifest and MariaDB dumps |
-| Restore | Working | Validates paths, merges files, reimports the manifest |
+| Restore | Working | Validates paths, merges files, reimports the manifest; safety backup first |
+| Scheduled backups | Working | Daily or weekly, retention, SHA-256 check, copy to a folder; see [backup](backup.md) |
+| Open port scan | Working | Known and common ports, local or network; see [security](security.md) |
+| App lock | Working | Fingerprint, face or screen lock |
+| IP allowlist | Working | nginx and Caddy sites and balancers; not apps on their own port |
+| Audit log | Working | Important changes, exportable |
 | Scheduled jobs | Working | Services → Schedules, backed by Debian cron |
 | Job logs and run now | Working | Per-job output under `/root/.avps/logs/jobs` |
 

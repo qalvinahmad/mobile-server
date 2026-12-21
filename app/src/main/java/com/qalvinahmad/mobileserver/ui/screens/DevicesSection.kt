@@ -1,5 +1,9 @@
 package com.qalvinahmad.mobileserver.ui.screens
 
+import com.qalvinahmad.mobileserver.core.Device
+import com.qalvinahmad.mobileserver.core.Pressure
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -53,6 +57,7 @@ private data class Shareable(val id: String, val name: String, val detail: Strin
 fun DevicesSection(state: ServerState, controller: ServerController) {
     val context = LocalContext.current
     val cluster by controller.cluster.state.collectAsStateWithLifecycle()
+    val uptime by controller.uptime.state.collectAsStateWithLifecycle()
     val projects by controller.projects.state.collectAsStateWithLifecycle()
     val containers by controller.containers.state.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
@@ -127,15 +132,8 @@ fun DevicesSection(state: ServerState, controller: ServerController) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(device.name, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                            val status = device.status
                             Text(
-                                when {
-                                    status != null ->
-                                        "CPU ${status.cpu.toInt()}%, ${status.memAvailable / 1048576} MB free, " +
-                                            "battery ${status.battery}%" + if (status.available) "" else ", too busy for copies"
-                                    device.error != null -> device.error
-                                    else -> "Connecting"
-                                },
+                                nodeLine(device, uptime.firstOrNull { it.id == "device:${device.id}" }?.availability, cluster.copies.count { it.device == device.id }),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (device.error != null) Danger else TextSecondary,
                             )
@@ -183,6 +181,27 @@ fun DevicesSection(state: ServerState, controller: ServerController) {
                             color = TextSecondary,
                         )
                     }
+                    val load = cluster.load.filter { it.service == app.id }
+                    val total = load.sumOf { it.requests }
+                    if (share != null && total > 0) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Requests today", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        for (l in load) {
+                            val name = if (l.device == ClusterManager.SELF) "This phone" else cluster.devices.firstOrNull { it.id == l.device }?.name ?: "A removed phone"
+                            val share100 = l.requests * 100f / total
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = TextSecondary, maxLines = 1)
+                                Text("${l.requests} · ${"%.0f".format(share100)}%", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            }
+                            LinearProgressIndicator(
+                                progress = { share100 / 100f },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Accent,
+                                trackColor = TextSecondary.copy(alpha = 0.15f),
+                                drawStopIndicator = {},
+                            )
+                        }
+                    }
                     cluster.errors[app.id]?.let {
                         Spacer(Modifier.height(6.dp))
                         Text(it, style = MaterialTheme.typography.labelSmall, color = Danger)
@@ -216,4 +235,26 @@ fun DevicesSection(state: ServerState, controller: ServerController) {
             textContentColor = TextSecondary,
         )
     }
+}
+
+/** One line about a paired phone: what it reports, how fast it answers and how often it was there. */
+private fun nodeLine(device: Device, availability: Double?, copies: Int): String {
+    val status = device.status
+    val parts = mutableListOf<String>()
+    if (status != null) {
+        parts += "CPU ${status.cpu.toInt()}%"
+        parts += "${status.memAvailable / 1048576} MB free"
+        parts += "battery ${status.battery}%" + if (status.charging) " charging" else ""
+        status.temperature?.let { parts += "%.0f °C".format(java.util.Locale.US, it) }
+        device.latencyMs?.let { parts += "$it ms" }
+        if (status.pressure != Pressure.NORMAL.name) parts += "pressure ${status.pressure.lowercase()}"
+        if (!status.available) parts += "too busy for copies"
+        if (status.version.isNotEmpty()) parts += "v${status.version}"
+    } else {
+        parts += device.error ?: "Connecting"
+        if (device.lastSeen > 0) parts += "last seen ${dateTime(device.lastSeen)}"
+    }
+    availability?.let { parts += "%.1f%% up in 30 days".format(java.util.Locale.US, it) }
+    if (copies > 0) parts += "$copies ${if (copies == 1) "copy" else "copies"}"
+    return parts.joinToString(", ")
 }

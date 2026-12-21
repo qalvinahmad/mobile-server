@@ -105,4 +105,50 @@ class Settings(ctx: Context) {
             .putLong("traffic_limit_minute", value.minute)
             .putLong("traffic_limit_hour", value.hour)
             .apply()
+
+    var resourceManagement: Boolean
+        get() = prefs.getBoolean("resource_management", true)
+        set(value) = prefs.edit().putBoolean("resource_management", value).apply()
+
+    var heavyServices: Set<String>
+        get() = prefs.getStringSet("heavy_services", null)?.toSet() ?: ResourceGovernor.DEFAULT_HEAVY
+        set(value) = prefs.edit().putStringSet("heavy_services", value).apply()
+
+    var selfHealing: Boolean
+        get() = prefs.getBoolean("self_healing", true)
+        set(value) = prefs.edit().putBoolean("self_healing", value).apply()
+
+    /** off, daily or weekly. */
+    var backupSchedule: String
+        get() = prefs.getString("backup_schedule", "off") ?: "off"
+        set(value) = prefs.edit().putString("backup_schedule", value).apply()
+
+    var backupHour: Int
+        get() = prefs.getInt("backup_hour", 3)
+        set(value) = prefs.edit().putInt("backup_hour", value).apply()
+
+    var backupKeep: Int
+        get() = prefs.getInt("backup_keep", 7)
+        set(value) = prefs.edit().putInt("backup_keep", value).apply()
+
+    var backupLastAt: Long
+        get() = prefs.getLong("backup_last_at", 0)
+        set(value) = prefs.edit().putLong("backup_last_at", value).apply()
+
+    /** A folder picked by the user that gets a copy of every backup, or empty. */
+    var backupFolder: String
+        get() = prefs.getString("backup_folder", "") ?: ""
+        set(value) = prefs.edit().putString("backup_folder", value).apply()
+
+    var appLock: Boolean
+        get() = prefs.getBoolean("app_lock", false)
+        set(value) = prefs.edit().putBoolean("app_lock", value).apply()
+
+    var allowlistEnabled: Boolean
+        get() = prefs.getBoolean("allowlist_enabled", false)
+        set(value) = prefs.edit().putBoolean("allowlist_enabled", value).apply()
+
+    var allowlist: List<String>
+        get() = (prefs.getString("allowlist", "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(value) = prefs.edit().putString("allowlist", value.joinToString("\n")).apply()
 }

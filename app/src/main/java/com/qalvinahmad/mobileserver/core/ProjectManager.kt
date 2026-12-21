@@ -420,8 +420,12 @@ class ProjectManager(
         } else {
             ""
         }
+        // The allowlist snippet must exist before any site imports it.
+        val allow = File(dir, "avps-00-allow.caddy")
+        if (!allow.exists()) allow.writeText(Allowlist.caddy(null))
         val body = buildString {
             appendLine(":${project.port} {")
+            appendLine("\timport avps_allow")
             appendLine("\troot * $root")
             appendLine("\tencode gzip")
             append(php)

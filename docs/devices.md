@@ -15,6 +15,26 @@ five minutes below 25%. Helpers that are above 70% CPU, below 20% battery withou
 short on memory get no copies. A helper that stops answering is taken out within about 15 seconds;
 until then requests go to the other phones after a failed try.
 
+## Health and failover
+
+Each phone in the list shows what it reports every 10 seconds: CPU, free memory, battery,
+temperature, how long it takes to answer, its pressure level and app version, plus how much of the
+last 30 days it answered. The same numbers, with a downtime history, are in Services →
+[Uptime](uptime.md) under Phones.
+
+- A phone that stops answering sends a warning, and another when it is back, with how long it was
+  away.
+- After a minute away, each copy it ran is started on another phone that has room, once. The copy
+  on the missing phone is used again when it comes back, and extra copies of **When busy** apps are
+  removed again when the load is low.
+- A phone whose own [resource management](resources.md) is at critical takes no new copies.
+
+## Workload
+
+Under each shared app, **Requests today** shows how many requests each phone answered and its
+share. The numbers come from the nginx load balancer's log and start at zero at midnight; with
+Caddy they are not available.
+
 ## What suits it
 
 Web apps that keep their data somewhere shared. Each copy has its own files, so local SQLite files,

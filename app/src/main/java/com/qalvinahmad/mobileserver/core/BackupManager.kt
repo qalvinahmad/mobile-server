@@ -1,11 +1,26 @@
 package com.qalvinahmad.mobileserver.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** A backup on this phone. [verified] is null until it was checked. */
+data class BackupInfo(
+    val file: File,
+    val createdAt: Long,
+    val bytes: Long,
+    val automatic: Boolean,
+    val verified: Boolean?,
+    val checkedAt: Long,
+)
 
 data class BackupResult(
     val file: File,
@@ -29,12 +44,68 @@ class BackupManager(
     private val rootfs: Rootfs,
 ) {
     private val backupDir = File(paths.rootfs, "root/.avps/backups")
+    private val _list = MutableStateFlow<List<BackupInfo>>(emptyList())
+
+    /** Newest first. */
+    val list: StateFlow<List<BackupInfo>> = _list.asStateFlow()
+
+    /** Reads the backups folder again. */
+    fun refresh() {
+        val files = backupDir.listFiles { f -> f.isFile && f.name.startsWith("avps-") && f.name.endsWith(".tar.gz") }.orEmpty()
+        _list.value = files.map { f ->
+            val check = File(f.path + ".ok")
+            val failed = File(f.path + ".bad")
+            BackupInfo(
+                file = f,
+                createdAt = stampOf(f.name) ?: f.lastModified(),
+                bytes = f.length(),
+                automatic = f.name.contains("-auto"),
+                verified = when {
+                    check.exists() -> true
+                    failed.exists() -> false
+                    else -> null
+                },
+                checkedAt = maxOf(check.lastModified(), failed.lastModified()),
+            )
+        }.sortedByDescending { it.createdAt }
+    }
+
+    /**
+     * Reads the whole archive, which checks every gzip block, and compares it with the checksum
+     * written when it was made. Leaves `.ok` or `.bad` next to it.
+     */
+    suspend fun verify(file: File): Result<Unit> = withContext(Dispatchers.IO) {
+        val result = runCatching {
+            val sum = checkArchive(file)
+            val expected = File(file.path + ".sha256").takeIf { it.exists() }?.readText()?.trim()?.substringBefore(' ')
+            if (expected != null && expected != sum) error("The checksum does not match: the file changed after it was made.")
+            if (expected == null) File(file.path + ".sha256").writeText("$sum  ${file.name}\n")
+        }
+        File(file.path + ".ok").delete()
+        File(file.path + ".bad").delete()
+        File(file.path + if (result.isSuccess) ".ok" else ".bad").writeText((result.exceptionOrNull()?.message ?: "ok") + "\n")
+        refresh()
+        result
+    }
+
+    fun delete(file: File) {
+        for (suffix in listOf("", ".sha256", ".ok", ".bad")) File(file.path + suffix).delete()
+        refresh()
+    }
+
+    /** Keeps the [keep] newest backups and deletes the rest. Returns the names deleted. */
+    fun prune(keep: Int): List<String> {
+        refresh()
+        val extra = _list.value.drop(keep.coerceAtLeast(1))
+        for (b in extra) delete(b.file)
+        return extra.map { it.file.name }
+    }
 
     /** Creates a backup inside Debian and returns the host-side file. */
-    suspend fun create(onLine: (String) -> Unit = {}): Result<BackupResult> = withContext(Dispatchers.IO) {
+    suspend fun create(automatic: Boolean = false, onLine: (String) -> Unit = {}): Result<BackupResult> = withContext(Dispatchers.IO) {
         if (!rootfs.installed) return@withContext Result.failure(IllegalStateException("Install Debian first."))
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val name = "avps-$stamp.tar.gz"
+        val name = "avps-$stamp${if (automatic) "-auto" else ""}.tar.gz"
         val manifest = File(paths.shared, "backup-manifest.json")
         manifest.writeText(projects.manifestJson())
 
@@ -42,7 +113,7 @@ class BackupManager(
             set -e
             B=/root/.avps/backups
             rm -rf "${'$'}B/stage"
-            mkdir -p "${'$'}B/stage/db"
+            mkdir -p "${'$'}B/stage/db" /root/projects
             cp /mnt/shared/backup-manifest.json "${'$'}B/stage/manifest.json"
             if [ -f /root/.avps/mariadb.cnf ] && command -v mariadb-dump >/dev/null 2>&1; then
               mariadb --defaults-extra-file=/root/.avps/mariadb.cnf -N -e 'show databases' 2>/dev/null \
@@ -60,7 +131,7 @@ class BackupManager(
               -C "${'$'}B/stage" manifest.json db
             echo "DBS=${'$'}(ls -1 "${'$'}B/stage/db" 2>/dev/null | wc -l)"
             rm -rf "${'$'}B/stage"
-            ls -1t "${'$'}B"/avps-*.tar.gz 2>/dev/null | tail -n +4 | xargs -r rm -f
+            tar -tzf "${'$'}B/${name}" manifest.json >/dev/null
         """.trimIndent()
 
         val output = StringBuilder()
@@ -78,6 +149,10 @@ class BackupManager(
             )
         }
 
+        // The checksum is what later checks compare against.
+        verify(file).onFailure {
+            return@withContext Result.failure(IllegalStateException("The new backup did not pass its check: ${it.message}"))
+        }
         val dbCount = output.lines()
             .firstOrNull { it.startsWith("DBS=") }
             ?.removePrefix("DBS=")
@@ -164,11 +239,44 @@ class BackupManager(
         if (!manifest.exists()) {
             return@withContext Result.failure(IllegalStateException("The archive has no project manifest."))
         }
-        val error = projects.importManifest(manifest.readText())
-        if (error != null) return@withContext Result.failure(IllegalStateException(error))
+        val text = manifest.readText()
+        // A backup made before any project existed has files only; the project list stays as it is.
+        val empty = runCatching { org.json.JSONArray(text).length() == 0 }.getOrDefault(false)
+        if (!empty) {
+            val error = projects.importManifest(text)
+            if (error != null) return@withContext Result.failure(IllegalStateException(error))
+        }
 
         runCatching { File(paths.rootfs, "root/.avps/restore").deleteRecursively() }
         runCatching { staged.delete() }
         Result.success(Unit)
     }
+}
+
+/**
+ * Reads a .tar.gz to the end, which checks the CRC of every gzip member, and returns the file's
+ * SHA-256. Throws when the archive is cut short or damaged.
+ */
+internal fun checkArchive(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { raw ->
+        val hashing = java.security.DigestInputStream(raw, digest)
+        // Not closed on purpose: closing it would close [hashing] before the rest is read.
+        val gz = GZIPInputStream(hashing, 64 * 1024)
+        val buffer = ByteArray(64 * 1024)
+        while (gz.read(buffer) >= 0) Unit
+        // Trailing bytes after the gzip end still belong to the file.
+        while (hashing.read(buffer) >= 0) Unit
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+private val STAMP = Regex("""avps-(\d{8}-\d{6})""")
+
+/** When a backup was made, from its name: a file that changed later keeps its place. */
+internal fun stampOf(name: String): Long? = STAMP.find(name)?.groupValues?.get(1)?.let {
+    runCatching {
+        java.time.LocalDateTime.parse(it, java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }.getOrNull()
 }

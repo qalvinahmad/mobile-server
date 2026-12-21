@@ -36,11 +36,21 @@ data class DeviceStatus(
     val battery: Int,
     val charging: Boolean,
     val running: Boolean,
+    /** Battery temperature in °C; null from phones that do not report it or run an older version. */
+    val temperature: Float? = null,
+    /** [Pressure] name as the other phone sees itself. */
+    val pressure: String = Pressure.NORMAL.name,
+    val version: String = "",
+    val uptimeSeconds: Long = 0,
 ) {
-    /** Has room for another copy. */
+    /** Has room for another copy. A phone that is protecting itself from heat or low battery does not. */
     val available: Boolean
-        get() = running && cpu < HIGH_CPU && memAvailable > 300L * 1024 * 1024 && (charging || battery >= 20)
+        get() = running && cpu < HIGH_CPU && memAvailable > 300L * 1024 * 1024 && (charging || battery >= 20) &&
+            pressure != Pressure.CRITICAL.name
 }
+
+/** Requests the balancer sent to one phone today. [device] is [ClusterManager.SELF] for this phone. */
+data class NodeLoad(val service: String, val device: String, val requests: Long = 0, val bytes: Long = 0)
 
 data class Device(
     val id: String,
@@ -50,6 +60,12 @@ data class Device(
     val key: String,
     val status: DeviceStatus? = null,
     val error: String? = null,
+    /** How long the last status call took. */
+    val latencyMs: Long? = null,
+    val checkedAt: Long = 0,
+    val lastSeen: Long = 0,
+    /** When it stopped answering; 0 while it answers. */
+    val offlineSince: Long = 0,
 )
 
 enum class ShareMode(val label: String) { OFF("Off"), AUTO("When busy"), ALWAYS("Always") }
@@ -75,6 +91,9 @@ data class ClusterState(
     val shares: Map<String, Share> = emptyMap(),
     val copies: List<Copy> = emptyList(),
     val errors: Map<String, String> = emptyMap(),
+    /** Today's requests per shared service and phone, from the balancer's log. */
+    val load: List<NodeLoad> = emptyList(),
+    val loadDay: String = "",
 )
 
 /** Copies go up on sustained load and come down much more slowly, so they do not flap. */
@@ -121,6 +140,24 @@ class ClusterManager(
     /** The balancer's configuration changed. */
     var onBalancer: (() -> Unit)? = null
 
+    /** A paired phone stopped or started answering. [lastedMs] is how long it was away. */
+    var onNode: ((device: Device, up: Boolean, lastedMs: Long) -> Unit)? = null
+
+    /** A copy moved to another phone because its phone went away. */
+    var onFailover: ((service: String, from: Device, to: Device) -> Unit)? = null
+
+    /** Pairing and sharing changes, for the audit log. */
+    var onAudit: ((action: String, detail: String) -> Unit)? = null
+
+    /** More to report about this phone when another asks: temperature, pressure, version. */
+    var ownExtras: (() -> Map<String, Any>)? = null
+
+    /** Balancer upstream address to service and phone. */
+    @Volatile private var upstreams: Map<String, Pair<String, String>> = emptyMap()
+
+    /** Copies already replaced on another phone, so a phone that is away is replaced once. */
+    private val replaced = HashSet<String>()
+
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val watch = LoadWatch()
     private var serverRunning: () -> Boolean = { false }
@@ -149,6 +186,7 @@ class ClusterManager(
     }
 
     fun setHelping(enabled: Boolean) {
+        onAudit?.invoke(if (enabled) "Help another phone on" else "Help another phone off", "")
         if (enabled && _state.value.code.isEmpty()) newCode()
         _state.update { it.copy(helping = enabled) }
         save()
@@ -157,6 +195,7 @@ class ClusterManager(
 
     /** Phones paired with the old code lose access. */
     fun newCode() {
+        onAudit?.invoke("New pairing code", "Phones paired with the old code lost access")
         val key = ByteArray(16).also { SecureRandom().nextBytes(it) }
         _state.update { it.copy(code = encode(key)) }
         save()
@@ -169,6 +208,7 @@ class ClusterManager(
         val id = Registry.sha256(pairing.key.toByteArray()).take(8)
         val old = _state.value.devices.firstOrNull { it.id == id }
         val device = Device(id, old?.name ?: pairing.host, pairing.host, pairing.port, pairing.key)
+        onAudit?.invoke("Phone paired", pairing.host)
         _state.update { s -> s.copy(devices = s.devices.filterNot { it.id == id } + device) }
         save()
         poke()
@@ -177,6 +217,7 @@ class ClusterManager(
 
     fun removeDevice(id: String) {
         val device = _state.value.devices.firstOrNull { it.id == id } ?: return
+        onAudit?.invoke("Phone removed", device.name)
         val copies = _state.value.copies.filter { it.device == id }
         _state.update { s -> s.copy(devices = s.devices - device, copies = s.copies - copies.toSet()) }
         save()
@@ -185,6 +226,7 @@ class ClusterManager(
     }
 
     fun setShare(service: String, mode: ShareMode) {
+        onAudit?.invoke("Load sharing changed", "${projects.find(service.substringAfter(':'))?.name ?: service}: ${mode.label}")
         _state.update { s ->
             val port = s.shares[service]?.port ?: nextPort()
             s.copy(
@@ -230,12 +272,27 @@ class ClusterManager(
             val seen = coroutineScope {
                 devices.map { device -> async { device.id to runCatching { status(device) } } }.awaitAll().toMap()
             }
+            val now = System.currentTimeMillis()
+            val before = _state.value.devices.associateBy { it.id }
             _state.update { s ->
                 s.copy(devices = s.devices.map { d ->
                     val result = seen[d.id] ?: return@map d
-                    result.getOrNull()?.let { (name, status) -> d.copy(name = name, status = status, error = null) }
-                        ?: d.copy(status = null, error = result.exceptionOrNull()?.message ?: "Not reachable")
+                    result.getOrNull()?.let { (name, status, ms) ->
+                        d.copy(name = name, status = status, error = null, latencyMs = ms, checkedAt = now, lastSeen = now, offlineSince = 0)
+                    } ?: d.copy(
+                        status = null,
+                        error = result.exceptionOrNull()?.message ?: "Not reachable",
+                        checkedAt = now,
+                        offlineSince = if (d.offlineSince == 0L) now else d.offlineSince,
+                    )
                 })
+            }
+            for (d in _state.value.devices) {
+                val old = before[d.id] ?: continue
+                // The first check after the app starts has nothing to compare with.
+                if (old.checkedAt == 0L) continue
+                if (old.status != null && d.status == null) onNode?.invoke(d, false, 0)
+                if (old.status == null && d.status != null) onNode?.invoke(d, true, if (old.offlineSince > 0) now - old.offlineSince else 0)
             }
         }
         val running = serverRunning()
@@ -269,6 +326,8 @@ class ClusterManager(
             }
         }
 
+        failover(targets)
+
         val checked = _state.value.copies.map { copy ->
             val host = _state.value.devices.firstOrNull { it.id == copy.device }?.host
             copy.copy(up = host != null && answers(host, copy.port))
@@ -276,6 +335,76 @@ class ClusterManager(
         _state.update { s -> s.copy(copies = s.copies.map { c -> checked.firstOrNull { it.same(c) }?.let { c.copy(up = it.up) } ?: c }) }
         save()
         writeBalancer(targets)
+        runCatching { readLoad() }
+    }
+
+    /**
+     * A copy whose phone has not answered for a minute moves to another phone that has room,
+     * once. The copy on the missing phone stays listed and is used again when it comes back.
+     */
+    private fun failover(targets: List<Target>) {
+        val now = System.currentTimeMillis()
+        val s = _state.value
+        for (copy in s.copies) {
+            val key = "${copy.service} ${copy.device}"
+            val device = s.devices.firstOrNull { it.id == copy.device } ?: continue
+            if (device.offlineSince == 0L) {
+                replaced.remove(key)
+                continue
+            }
+            if (now - device.offlineSince < FAILOVER_AFTER_MS || key in replaced) continue
+            val target = targets.firstOrNull { it.service == copy.service } ?: continue
+            val other = candidate(target) ?: continue
+            replaced += key
+            log("${device.name} is away, moving ${target.slug} to ${other.name}")
+            send(target, other)
+            if (_state.value.copies.any { it.service == copy.service && it.device == other.id }) {
+                onFailover?.invoke(copy.service, device, other)
+            }
+        }
+    }
+
+    private val loadFile = File(paths.files, "cluster-load.json")
+
+    /** Adds what the balancer logged since the last read, per phone, and empties the logs. */
+    private fun readLoad() {
+        val day = java.time.LocalDate.now().toString()
+        var s = _state.value
+        if (s.loadDay.isEmpty() && loadFile.exists()) {
+            runCatching {
+                val o = JSONObject(loadFile.readText())
+                val list = o.getJSONArray("load")
+                s = s.copy(loadDay = o.getString("day"), load = List(list.length()) { i ->
+                    list.getJSONObject(i).let { NodeLoad(it.getString("s"), it.getString("d"), it.getLong("r"), it.getLong("b")) }
+                })
+            }
+        }
+        val counts = if (s.loadDay == day) s.load.associateBy { it.service to it.device }.toMutableMap() else HashMap()
+        val dir = File(paths.rootfs, LOAD_DIR.removePrefix("/"))
+        var changed = s.loadDay != day
+        for (log in dir.listFiles { f -> f.isFile && f.name.endsWith(".log") }.orEmpty()) {
+            val text = runCatching {
+                java.io.RandomAccessFile(log, "rw").use { raf ->
+                    val bytes = ByteArray(raf.length().toInt().coerceAtMost(4 * 1024 * 1024))
+                    raf.readFully(bytes)
+                    raf.setLength(0)
+                    String(bytes)
+                }
+            }.getOrNull() ?: continue
+            for ((addr, sent) in parseUpstreamLog(text)) {
+                val (service, device) = upstreams[addr] ?: continue
+                val key = service to device
+                val old = counts[key] ?: NodeLoad(service, device)
+                counts[key] = old.copy(requests = old.requests + 1, bytes = old.bytes + sent)
+                changed = true
+            }
+        }
+        if (!changed) return
+        val load = counts.values.sortedWith(compareBy({ it.service }, { -it.requests }))
+        _state.update { it.copy(load = load, loadDay = day) }
+        val array = JSONArray()
+        for (l in load) array.put(JSONObject().put("s", l.service).put("d", l.device).put("r", l.requests).put("b", l.bytes))
+        runCatching { loadFile.writeText(JSONObject().put("day", day).put("load", array).toString()) }
     }
 
     private fun Copy.same(other: Copy) = service == other.service && device == other.device
@@ -346,15 +475,21 @@ class ClusterManager(
 
     private fun removeCopy(device: Device, copy: Copy) = call(device, JSONObject().put("op", "remove").put("id", copy.remoteId))
 
-    private fun status(device: Device): Pair<String, DeviceStatus> {
+    private fun status(device: Device): Triple<String, DeviceStatus, Long> {
+        val started = System.nanoTime()
         val reply = call(device, JSONObject().put("op", "status"), timeout = 4_000)
-        return reply.getString("name").take(40) to DeviceStatus(
+        val ms = (System.nanoTime() - started) / 1_000_000
+        return Triple(reply.getString("name").take(40), DeviceStatus(
             cpu = reply.getDouble("cpu").toFloat(),
             memAvailable = reply.getLong("memAvailable"),
             battery = reply.getInt("battery"),
             charging = reply.getBoolean("charging"),
             running = reply.getBoolean("running"),
-        )
+            temperature = if (reply.has("temperature")) reply.getDouble("temperature").toFloat() else null,
+            pressure = reply.optString("pressure", Pressure.NORMAL.name),
+            version = reply.optString("version").take(20),
+            uptimeSeconds = reply.optLong("uptime"),
+        ), ms)
     }
 
     private fun call(device: Device, request: JSONObject, file: File? = null, timeout: Int = 120_000): JSONObject {
@@ -398,6 +533,7 @@ class ClusterManager(
         val s = _state.value
         val nginx = StringBuilder()
         val caddy = StringBuilder()
+        val addresses = HashMap<String, Pair<String, String>>()
         for (target in targets) {
             val port = s.shares[target.service]?.port ?: continue
             val others = s.copies.filter { it.service == target.service && it.up }.mapNotNull { copy ->
@@ -405,12 +541,18 @@ class ClusterManager(
                     // An address, because nginx does not start when it cannot look up a name.
                     runCatching { java.net.InetAddress.getByName(device.host).hostAddress }.getOrNull()
                         ?.let { if (':' in it) "[$it]:${copy.port}" else "$it:${copy.port}" }
+                        ?.also { addresses[it] = target.service to device.id }
                 }
             }
+            addresses["127.0.0.1:${target.port}"] = target.service to SELF
             nginx.append(nginxBalancer(target.slug, port, listOf("127.0.0.1:${target.port}") + others))
             caddy.append(caddyBalancer(port, listOf("127.0.0.1:${target.port}") + others))
         }
-        if (nginx.isNotEmpty()) nginx.insert(0, "map \$http_upgrade \$ms_connection { default upgrade; '' ''; }\n")
+        upstreams = addresses
+        if (nginx.isNotEmpty()) {
+            File(paths.rootfs, LOAD_DIR.removePrefix("/")).mkdirs()
+            nginx.insert(0, "map \$http_upgrade \$ms_connection { default upgrade; '' ''; }\nlog_format ms_upstream '\$upstream_addr \$bytes_sent';\n")
+        }
         val changed = listOf("etc/nginx/conf.d/avps-balancer.conf" to nginx, "etc/caddy/conf.d/avps-balancer.caddy" to caddy)
             .map { (path, text) ->
                 val file = File(paths.rootfs, path)
@@ -478,7 +620,8 @@ class ClusterManager(
         val battery = ctx.getSystemService(BatteryManager::class.java)
         val now = metrics.state.value
         val recent = now.cpuHistory.takeLast(10)
-        return JSONObject()
+        val extras = runCatching { ownExtras?.invoke() }.getOrNull().orEmpty()
+        return JSONObject(extras)
             .put("name", Build.MODEL)
             .put("cpu", if (recent.isEmpty()) 0.0 else recent.average())
             .put("memAvailable", now.memTotal - now.memUsed)
@@ -636,6 +779,25 @@ class ClusterManager(
 
     companion object {
         const val PORT = 8790
+        const val SELF = "self"
+
+        /** Where the balancer logs which phone answered each request, inside Debian. */
+        const val LOAD_DIR = "/root/.avps/cluster"
+        private const val FAILOVER_AFTER_MS = 60_000L
+
+        /**
+         * Lines are `<upstream_addr> <bytes_sent>`. When nginx tried several phones the address
+         * is a list, and the last one answered.
+         */
+        fun parseUpstreamLog(text: String): List<Pair<String, Long>> = text.lineSequence().mapNotNull { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            val sent = trimmed.substringAfterLast(' ').toLongOrNull() ?: return@mapNotNull null
+            // "a, b" means nginx tried a then b; "a : b" an internal redirect. The last one answered.
+            val addr = trimmed.substringBeforeLast(' ').split(", ", " : ").last().trim()
+            if (addr.isEmpty() || addr == "-") null else addr to sent
+        }.toList()
+
         private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
         private val HOST = Regex("[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 
@@ -672,6 +834,7 @@ class ClusterManager(
                     listen [::]:$port;
                     server_name _;
                     client_max_body_size 64m;
+                    access_log $LOAD_DIR/$name.log ms_upstream;
                     location / {
                         proxy_pass http://ms_$name;
                         proxy_http_version 1.1;
@@ -689,6 +852,7 @@ class ClusterManager(
 
         fun caddyBalancer(port: Int, servers: List<String>): String = buildString {
             appendLine(":$port {")
+            appendLine("\timport avps_allow")
             appendLine("\treverse_proxy ${servers.joinToString(" ")} {")
             appendLine("\t\tlb_policy least_conn")
             appendLine("\t\tlb_try_duration 5s")

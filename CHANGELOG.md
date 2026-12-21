@@ -1,7 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
+- Smart resource management: when the phone is hot, low on battery or memory, heavy services run at
+  a lower priority, then pause, and come back once it recovers. The web server, databases, sites
+  and the tunnel are never touched. See `docs/resources.md`.
+- Uptime per service, project and paired phone: monthly availability, downtime history, restarts
+  and response time. See `docs/uptime.md`.
+- Security: open port scan, app lock, IP allowlist for the web server, and an audit log of
+  important changes. See `docs/security.md`.
+- Backups on a schedule, with retention, a SHA-256 check of each archive, a copy to a folder of
+  your choice and a safety backup before every restore.
+- Self-healing: a service that gave up is tried again after 5, 15 and 30 minutes.
+- Several phones: health, temperature and latency of each phone, alerts when one goes away,
+  failover of its copies to another phone, and requests per phone.
 - Updates are checked automatically twice a day while the app runs. A new version shows on Home,
   as a notification and as a Telegram message, once per version. Switch it off in Settings →
   Updates. Installing still takes a tap.

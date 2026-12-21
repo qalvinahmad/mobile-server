@@ -94,16 +94,18 @@
 
 - Opt-in automatic start after a reboot and after Android kills the app.
 
-## Unreleased
+## v0.10.0 — operations
 
 - Rust runtime and projects.
 - Jev Ultrafast browser agent as an optional runtime.
 - Supabase-compatible backend, Docker images through proot, and load sharing between phones.
+- Automatic update check, battery time left, traffic accounting and limits.
+- Smart resource management, uptime analytics, security center, scheduled backups with checks,
+  self-healing, and node health and failover for several phones.
 
 ## Next
 
 - Verify the checksum of the downloaded Debian image.
-- Scheduled backups.
 - Low-memory device testing and tuning (one database at a time, smaller defaults).
 - Localization once the English strings are extracted.
 - Continued device testing across Android versions.

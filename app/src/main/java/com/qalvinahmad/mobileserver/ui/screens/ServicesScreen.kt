@@ -69,17 +69,18 @@ fun ServicesScreen(state: ServerState, controller: ServerController) {
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            ScreenTitle("Services", "Processes, workers, containers, devices, runtimes, databases and schedules.")
+            ScreenTitle("Services", "Processes, uptime, workers, containers, devices, runtimes, databases and schedules.")
             Spacer(Modifier.height(14.dp))
-            SegmentedRow(listOf("Processes", "Workers", "Containers", "Devices", "Runtimes", "Databases", "Schedules"), mode) { mode = it }
+            SegmentedRow(listOf("Processes", "Uptime", "Workers", "Containers", "Devices", "Runtimes", "Databases", "Schedules"), mode) { mode = it }
         }
         when (mode) {
             0 -> ServicesList(state, controller)
-            1 -> WorkersSection(state, controller)
-            2 -> ContainersSection(state, controller)
-            3 -> DevicesSection(state, controller)
-            4 -> RuntimesList(controller)
-            5 -> DatabasesList(state, controller)
+            1 -> UptimeSection(controller)
+            2 -> WorkersSection(state, controller)
+            3 -> ContainersSection(state, controller)
+            4 -> DevicesSection(state, controller)
+            5 -> RuntimesList(controller)
+            6 -> DatabasesList(state, controller)
             else -> SchedulesSection(state, controller)
         }
     }
@@ -135,7 +136,7 @@ private fun ServicesList(state: ServerState, controller: ServerController) {
                     Spacer(Modifier.weight(1f))
                     if (service.status == SvcStatus.RUNNING || service.status == SvcStatus.STARTING) {
                         AppFilledIconButton(
-                            onClick = { controller.stopService(service.id) },
+                            onClick = { controller.userStopService(service.id) },
                             containerColor = SurfaceRaised,
                             contentColor = Danger,
                         ) {
@@ -147,7 +148,7 @@ private fun ServicesList(state: ServerState, controller: ServerController) {
                         }
                     } else {
                         AppFilledIconButton(
-                            onClick = { controller.startService(service.id) },
+                            onClick = { controller.userStartService(service.id) },
                             containerColor = Brand,
                             contentColor = BrandInk,
                         ) {

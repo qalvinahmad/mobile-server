@@ -102,6 +102,43 @@ class AlertMonitor(
         )
     }
 
+    fun pressureChanged(pressure: Pressure, previous: Pressure, reasons: List<String>, paused: Collection<String>, resumed: Collection<String>) {
+        val why = reasons.joinToString("; ")
+        when {
+            paused.isNotEmpty() -> emit(Alert(AlertLevel.WARNING, "Paused heavy services", "$why. Paused: ${paused.joinToString(", ")}. They start again once the phone recovers."))
+            resumed.isNotEmpty() -> emit(Alert(AlertLevel.WARNING, "Resumed heavy services", "The phone recovered. Started again: ${resumed.joinToString(", ")}.", recovered = true))
+            pressure == Pressure.HIGH && previous == Pressure.NORMAL -> emit(Alert(AlertLevel.INFO, "Phone under pressure", "$why. Heavy services run at a lower priority."))
+        }
+    }
+
+    fun nodeChanged(name: String, up: Boolean, lastedMs: Long) = emit(
+        if (up) {
+            Alert(AlertLevel.WARNING, "$name is back", "It was away for ${duration(lastedMs)}.", recovered = true)
+        } else {
+            Alert(AlertLevel.WARNING, "$name stopped answering", "Requests go to the other phones until it is back.")
+        },
+    )
+
+    fun failover(service: String, from: String, to: String) = emit(
+        Alert(AlertLevel.WARNING, "Moved $service to $to", "$from has not answered for a minute."),
+    )
+
+    fun backupFinished(automatic: Boolean, result: Result<BackupResult>) {
+        result.onSuccess {
+            if (automatic) emit(Alert(AlertLevel.INFO, "Backup done", "${size(it.bytes)}, ${it.projects} projects, ${it.databases} databases. Checked."))
+        }.onFailure {
+            emit(Alert(AlertLevel.CRITICAL, "Backup failed", it.message ?: "Unknown error."))
+        }
+    }
+
+    fun selfHeal(label: String, attempt: Int, last: Boolean) = emit(
+        if (last) {
+            Alert(AlertLevel.CRITICAL, "$label keeps failing", "Tried to restart it $attempt times. Open the app to look at its log.")
+        } else {
+            Alert(AlertLevel.WARNING, "Restarting $label", "It stopped after repeated failures. Attempt $attempt.")
+        },
+    )
+
     /** A process ended by itself. The supervisor is about to start it again. */
     fun serviceExited(id: String, label: String, code: Int) {
         val now = SystemClock.elapsedRealtime()
@@ -287,7 +324,8 @@ class AlertMonitor(
         fun size(bytes: Long): String = when {
             bytes >= 1024 * MB -> "%.1f GB".format(java.util.Locale.US, bytes / (1024.0 * MB))
             bytes >= MB -> "%.1f MB".format(java.util.Locale.US, bytes / MB.toDouble())
-            else -> "%.0f KB".format(java.util.Locale.US, bytes / 1024.0)
+            bytes >= 1024 -> "%.0f KB".format(java.util.Locale.US, bytes / 1024.0)
+            else -> "$bytes B"
         }
 
         fun duration(ms: Long): String {

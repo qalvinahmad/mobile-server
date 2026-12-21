@@ -133,72 +133,7 @@ fun SettingsScreen(state: ServerState, controller: ServerController, onBack: () 
         )
     }
 
-    var backupBusy by remember { mutableStateOf(false) }
-    var backupMessage by remember { mutableStateOf<String?>(null) }
-    var pendingBackup by remember { mutableStateOf<File?>(null) }
 
-    val saveBackup = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/gzip"),
-    ) { uri ->
-        val file = pendingBackup
-        pendingBackup = null
-        if (uri == null || file == null) return@rememberLauncherForActivityResult
-        val result = runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { it.copyTo(out) }
-            } ?: error("Could not open the selected file.")
-        }
-        backupMessage = result.fold(
-            onSuccess = { "Backup saved." },
-            onFailure = { "Save failed: ${it.message}" },
-        )
-    }
-
-    val pickRestore = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null || backupBusy) return@rememberLauncherForActivityResult
-        backupBusy = true
-        backupMessage = "Restoring…"
-        scope.launch {
-            val result = runCatching {
-                val staged = File(context.cacheDir, "avps-restore.tar.gz")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    staged.outputStream().use { input.copyTo(it) }
-                } ?: error("Could not read the selected file.")
-                controller.backups.restore(staged).getOrThrow()
-            }
-            backupBusy = false
-            backupMessage = result.fold(
-                onSuccess = { "Backup restored. Project files were merged into their folders." },
-                onFailure = { "Restore failed: ${it.message}" },
-            )
-        }
-    }
-
-    fun createBackup() {
-        if (backupBusy) return
-        backupBusy = true
-        backupMessage = "Creating backup…"
-        scope.launch {
-            controller.backups.create().fold(
-                onSuccess = { result ->
-                    pendingBackup = result.file
-                    backupMessage = buildString {
-                        append("${result.projects} project(s)")
-                        if (result.databases > 0) append(", ${result.databases} database(s)")
-                        append(", ${bytes(result.bytes)}. Choose where to save it.")
-                    }
-                    backupBusy = false
-                    saveBackup.launch("mobile-server-backup.tar.gz")
-                },
-                onFailure = {
-                    backupBusy = false
-                    backupMessage = "Backup failed: ${it.message}"
-                },
-            )
-        }
-    }
 
     val updater = controller.updates.updater
     val autoCheck by controller.updates.enabled.collectAsStateWithLifecycle()
@@ -433,46 +368,11 @@ fun SettingsScreen(state: ServerState, controller: ServerController, onBack: () 
                 }
             }
 
-            SectionHeader("Backups")
-            Panel {
-                Text("Project backup", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "One .tar.gz with every project folder, the manifest, and MariaDB dumps. node_modules, vendor and .git are skipped because they can be reinstalled.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                )
-                Spacer(Modifier.height(6.dp))
-                Row {
-                    AppTextButton(modifier = Modifier.alignLabelStart(), onClick = { createBackup() }, enabled = !backupBusy) {
-                        Text(if (backupBusy) "Working…" else "Create backup", color = Accent)
-                    }
-                    AppTextButton(
-                        onClick = { pickRestore.launch(arrayOf("application/gzip", "application/x-gzip", "*/*")) },
-                        enabled = !backupBusy,
-                    ) {
-                        Text("Restore", color = Accent)
-                    }
-                }
-                if (backupBusy) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Accent,
-                        trackColor = TextSecondary.copy(alpha = 0.15f),
-                    )
-                }
-                backupMessage?.let {
-                    Spacer(Modifier.height(6.dp))
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Restoring merges files into the project folders and imports the archived manifest. Backups skip node_modules, vendor and .git, so reinstall dependencies if you restore onto a new install.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                )
-            }
+            SectionHeader("Backups and recovery")
+            BackupPanels(controller)
+
+            SectionHeader("Security")
+            SecurityPanels(controller)
 
             SectionHeader("Remote access")
             Panel {

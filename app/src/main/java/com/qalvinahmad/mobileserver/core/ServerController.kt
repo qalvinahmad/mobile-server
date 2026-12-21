@@ -105,6 +105,8 @@ class ServerController(private val ctx: Context) {
     val telegram = Telegram(runCatching { secrets }.getOrNull())
     val notifier = Notifier(ctx)
     val battery = BatteryMonitor(ctx)
+    val audit = AuditLog(paths.files)
+    val scanner = ExposureScanner()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val runners = LinkedHashMap<String, Runner>()
@@ -154,6 +156,50 @@ class ServerController(private val ctx: Context) {
         logActivity("Mobile Server ${release.version} is available")
     }
 
+    val resources = ResourceGovernor(ctx, settings, metrics, object : ResourceHost {
+        override fun running() = _state.value.running
+        override fun runningServices() = _state.value.services.filter { it.status == SvcStatus.RUNNING }.associate { it.id to it.label }
+        override fun pids(id: String) = listOfNotNull(runners[id]?.pid())
+        override fun pause(id: String) {
+            runners[id]?.stop()
+        }
+        override fun resume(id: String) {
+            if (_state.value.running && buildDefs().any { it.id == id }) startService(id)
+        }
+        override fun changed(pressure: Pressure, previous: Pressure, reasons: List<String>, paused: Collection<String>, resumed: Collection<String>) {
+            val why = reasons.joinToString("; ")
+            if (paused.isNotEmpty()) {
+                logActivity("Under pressure ($why), paused ${paused.joinToString(", ")}")
+                audit.record("Paused heavy services", "${paused.joinToString(", ")}: $why")
+            }
+            if (resumed.isNotEmpty()) {
+                logActivity("Phone recovered, resumed ${resumed.joinToString(", ")}")
+                audit.record("Resumed heavy services", resumed.joinToString(", "))
+            }
+            if (paused.isEmpty() && resumed.isEmpty() && pressure != previous) {
+                logActivity("Pressure ${pressure.label.lowercase()}${if (why.isNotEmpty()) ": $why" else ""}")
+            }
+            alerts.pressureChanged(pressure, previous, reasons, paused, resumed)
+        }
+    })
+
+    val uptime = UptimeTracker(paths.files, state, projects, health, cluster)
+
+    val backupSchedule = BackupScheduler(ctx, settings, backups, resources.state) { automatic, result, pruned ->
+        result.onSuccess {
+            logActivity("${if (automatic) "Scheduled backup" else "Backup"} ${it.file.name} done and checked")
+            audit.record(if (automatic) "Scheduled backup" else "Backup created", "${it.file.name}, ${AlertMonitor.size(it.bytes)}")
+        }.onFailure {
+            logActivity("Backup failed: ${it.message}")
+            audit.record("Backup failed", it.message ?: "")
+        }
+        if (pruned.isNotEmpty()) logActivity("Removed old backups: ${pruned.joinToString(", ")}")
+        alerts.backupFinished(automatic, result)
+    }
+
+    /** Restart attempts per service after it gave up, reset once it stays up. */
+    private val healAttempts = HashMap<String, Int>()
+
     init {
         runtimes.onDefaultChanged = { kind ->
             if (kind == RuntimeKind.PHP && _state.value.running) {
@@ -194,6 +240,25 @@ class ServerController(private val ctx: Context) {
         }
         tunnels.onConnectorToken = { token -> setToken(token) }
         cluster.onBalancer = { reloadWebServer() }
+        cluster.onNode = { device, up, lastedMs ->
+            logActivity(if (up) "${device.name} is back" else "${device.name} stopped answering")
+            alerts.nodeChanged(device.name, up, lastedMs)
+        }
+        cluster.onFailover = { service, from, to ->
+            val name = projects.find(service.substringAfter(':'))?.name ?: service
+            audit.record("Failover", "$name moved from ${from.name} to ${to.name}")
+            alerts.failover(name, from.name, to.name)
+        }
+        cluster.onAudit = { action, detail -> audit.record(action, detail) }
+        cluster.ownExtras = {
+            val r = resources.state.value
+            buildMap {
+                r.reading.temperature?.let { put("temperature", it.toDouble()) }
+                put("pressure", r.pressure.name)
+                put("version", com.qalvinahmad.mobileserver.BuildConfig.VERSION_NAME)
+                put("uptime", android.os.SystemClock.elapsedRealtime() / 1000)
+            }
+        }
         metrics.start(scope)
         cluster.start(scope) { _state.value.running }
         health.start(scope) { _state.value.running }
@@ -202,6 +267,9 @@ class ServerController(private val ctx: Context) {
         battery.start(scope)
         traffic.start(scope)
         updates.start(scope)
+        resources.start(scope)
+        uptime.start(scope)
+        backupSchedule.start(scope)
         handleInterruption()
         killOrphans()
         reconcile()
@@ -255,6 +323,7 @@ class ServerController(private val ctx: Context) {
     }
 
     fun setAutoStart(enabled: Boolean) {
+        audit.record(if (enabled) "Start automatically on" else "Start automatically off")
         settings.autoStart = enabled
         _state.update { it.copy(autoStart = enabled) }
         // Whether Android recreates the service depends on its last onStartCommand.
@@ -309,6 +378,7 @@ class ServerController(private val ctx: Context) {
 
     fun setToken(value: String) {
         val token = value.trim()
+        audit.record(if (token.isBlank()) "Tunnel token removed" else "Tunnel token set")
         runCatching { secrets.edit().putString("cf_token", token).apply() }
         _state.update { it.copy(tokenSet = token.isNotBlank()) }
         runners["tunnel"]?.stop()
@@ -321,6 +391,7 @@ class ServerController(private val ctx: Context) {
     fun setWebServer(value: String) {
         if (value == settings.webServer) return
         settings.webServer = value
+        audit.record("Web server changed", value)
         _state.update { it.copy(webServer = value) }
         prepareRuntime()
         runners[if (value == "caddy") "nginx" else "caddy"]?.stop()
@@ -331,6 +402,7 @@ class ServerController(private val ctx: Context) {
 
     fun setSshEnabled(enabled: Boolean) {
         settings.sshEnabled = enabled
+        audit.record(if (enabled) "SSH on" else "SSH off", "port ${settings.sshPort}")
         _state.update { it.copy(sshEnabled = enabled) }
         reconcile()
         if (!enabled) {
@@ -343,6 +415,7 @@ class ServerController(private val ctx: Context) {
 
     fun setSshPasswordAuth(enabled: Boolean) {
         settings.sshPasswordAuth = enabled
+        audit.record(if (enabled) "SSH password login on" else "SSH password login off")
         _state.update { it.copy(sshPasswordAuth = enabled) }
         reconcile()
         if (settings.sshEnabled && _state.value.running) {
@@ -354,6 +427,7 @@ class ServerController(private val ctx: Context) {
     fun setSshPort(port: Int) {
         val safe = port.coerceIn(1024, 65535)
         settings.sshPort = safe
+        audit.record("SSH port changed", safe.toString())
         _state.update { it.copy(sshPort = safe) }
         reconcile()
         if (settings.sshEnabled && _state.value.running) {
@@ -459,7 +533,10 @@ class ServerController(private val ctx: Context) {
 
     fun startAll() {
         if (!rootfs.installed) return
-        if (!_state.value.running) alerts.serverStarted()
+        if (!_state.value.running) {
+            alerts.serverStarted()
+            audit.record("Server started")
+        }
         interrupted = false
         bringUp(startService = true)
         logActivity("Server started")
@@ -468,6 +545,7 @@ class ServerController(private val ctx: Context) {
     private fun bringUp(startService: Boolean) {
         rootfs.refresh()
         prepareRuntime()
+        writeAllowlist()
         Logs.rotateAll(File(paths.rootfs, "var/log/nginx"))
         schedules.writeCronFiles()
         projects.ensureConfigs()
@@ -484,7 +562,10 @@ class ServerController(private val ctx: Context) {
         for (runner in runners.values.toList()) runner.stop()
         health.clear()
         interrupted = false
-        if (_state.value.running) alerts.serverStopped()
+        if (_state.value.running) {
+            alerts.serverStopped()
+            audit.record("Server stopped")
+        }
         settings.serverRunning = false
         _state.update { it.copy(running = false) }
         cluster.poke()
@@ -505,7 +586,139 @@ class ServerController(private val ctx: Context) {
         runners[id]?.stop()
     }
 
+    /** Started from the app: recorded, and no longer paused by the resource manager. */
+    fun userStartService(id: String) {
+        resources.forget(id)
+        healAttempts.remove(id)
+        audit.record("Service started", labelOf(id))
+        startService(id)
+    }
+
+    fun userStopService(id: String) {
+        resources.forget(id)
+        audit.record("Service stopped", labelOf(id))
+        stopService(id)
+    }
+
+    private fun labelOf(id: String) = _state.value.services.firstOrNull { it.id == id }?.label ?: id
+
+    // ---- Security ----
+
+    fun setAppLock(enabled: Boolean) {
+        settings.appLock = enabled
+        audit.record(if (enabled) "App lock on" else "App lock off")
+    }
+
+    /** Returns what is wrong with the list, or null after it was saved and applied. */
+    fun setAllowlist(enabled: Boolean, entries: List<String>): String? {
+        entries.firstNotNullOfOrNull { Allowlist.problem(it) }?.let { return it }
+        if (enabled && entries.isEmpty()) return "Add at least one address, or switch the allowlist off."
+        settings.allowlistEnabled = enabled
+        settings.allowlist = entries
+        audit.record(if (enabled) "IP allowlist on" else "IP allowlist off", entries.joinToString(", "))
+        writeAllowlist()
+        reloadWebServer()
+        return null
+    }
+
+    private fun writeAllowlist() {
+        val entries = settings.allowlist.takeIf { settings.allowlistEnabled }
+        runCatching {
+            val nginx = File(paths.rootfs, "etc/nginx/conf.d/avps-00-allowlist.conf")
+            if (entries != null && nginx.parentFile?.isDirectory == true) nginx.writeText(Allowlist.nginx(entries)) else nginx.delete()
+            val caddy = File(paths.rootfs, "etc/caddy/conf.d/avps-00-allow.caddy")
+            if (caddy.parentFile?.isDirectory == true) caddy.writeText(Allowlist.caddy(entries))
+        }
+    }
+
+    /** Looks for open ports and risky settings. */
+    suspend fun scanSecurity(): SecurityReport {
+        val s = _state.value
+        val known = HashMap<Int, String>()
+        for (svc in s.services) svc.port?.let { known[it] = svc.label }
+        for (p in projects.state.value) if (p.port in 1..65535) known.putIfAbsent(p.port, p.name)
+        for (c in containers.state.value) if (c.port > 0) known.putIfAbsent(c.port, c.name)
+        for ((id, share) in cluster.state.value.shares) known[share.port] = "Balancer for ${projects.find(id.substringAfter(':'))?.name ?: id}"
+        known[ClusterManager.PORT] = "Help another phone"
+        known.putIfAbsent(settings.sshPort, "OpenSSH")
+        val report = scanner.scan(localIp(), known) { open -> findings(open) }
+        audit.record("Security scan", "Open ports: ${report.ports.size}. Findings: ${report.findings.size}.")
+        return report
+    }
+
+    private fun findings(open: List<OpenPort>): List<SecurityFinding> = buildList {
+        val s = _state.value
+        val network = open.filter { it.reach == Reach.NETWORK }
+        for (p in network.filter { it.port in ExposureScanner.SENSITIVE }) {
+            add(SecurityFinding(AlertLevel.CRITICAL, "${p.owner} is open to the network", "Port ${p.port} answers on ${localIp() ?: "the phone's address"}. Bind it to 127.0.0.1 or stop it."))
+        }
+        if (s.sshEnabled && s.sshPasswordAuth) {
+            add(SecurityFinding(AlertLevel.WARNING, "SSH accepts passwords", "Keys cannot be guessed; passwords can. Switch password login off once your key works."))
+        }
+        if (network.isNotEmpty() && !settings.allowlistEnabled) {
+            add(SecurityFinding(AlertLevel.WARNING, "Anyone on this network can reach the server", "${if (network.size == 1) "1 port answers" else "${network.size} ports answer"} on the network. An IP allowlist limits the web server to the addresses you name."))
+        }
+        if (s.tokenSet) {
+            add(SecurityFinding(AlertLevel.INFO, "Public through Cloudflare Tunnel", "The tunnel's hostnames reach the server from the internet. Protect admin pages with Cloudflare Access."))
+        }
+        if (cluster.state.value.helping) {
+            add(SecurityFinding(AlertLevel.INFO, "Other phones can send work here", "Only phones with the pairing code get in. Make a new code if it was shared too widely."))
+        }
+        if (!settings.appLock) {
+            add(SecurityFinding(AlertLevel.INFO, "The app opens without a screen lock", "Anyone holding the unlocked phone can stop the server or read tokens. Turn on App lock."))
+        }
+        if (isEmpty()) add(SecurityFinding(AlertLevel.INFO, "Nothing to fix", "No sensitive port is open to the network."))
+    }
+
+    // ---- Backups ----
+
+    /** Makes a safety backup first, so a restore can be undone. */
+    suspend fun restoreBackup(file: File): Result<Unit> {
+        audit.record("Backup restore started", file.name)
+        val safety = backupSchedule.run(automatic = false)
+        if (safety.isFailure) return Result.failure(IllegalStateException("Could not make a safety backup first: ${safety.exceptionOrNull()?.message}"))
+        val result = backups.restore(file)
+        audit.record(if (result.isSuccess) "Backup restored" else "Backup restore failed", "${file.name}${result.exceptionOrNull()?.message?.let { ": $it" } ?: ""}")
+        if (result.isSuccess) logActivity("Restored ${file.name}; the state before is in ${safety.getOrNull()?.file?.name}")
+        return result
+    }
+
+    fun deleteBackup(file: File) {
+        backups.delete(file)
+        audit.record("Backup deleted", file.name)
+    }
+
+    fun setSelfHealing(enabled: Boolean) {
+        settings.selfHealing = enabled
+        audit.record(if (enabled) "Self-healing on" else "Self-healing off")
+    }
+
+    /**
+     * A service that gave up after repeated failures gets up to three more tries, after 5, 15
+     * and 30 minutes, in case what it needed came back. Then it waits for the user.
+     */
+    private fun heal(id: String, label: String) {
+        if (!settings.selfHealing) return
+        val attempt = synchronized(healAttempts) { (healAttempts[id] ?: 0) + 1 }
+        if (attempt > HEAL_DELAYS_MIN.size) {
+            alerts.selfHeal(label, attempt - 1, last = true)
+            return
+        }
+        synchronized(healAttempts) { healAttempts[id] = attempt }
+        scope.launch {
+            delay(HEAL_DELAYS_MIN[attempt - 1] * 60_000L)
+            val now = _state.value
+            val svc = now.services.firstOrNull { it.id == id } ?: return@launch
+            if (!now.running || svc.status != SvcStatus.ERROR || id in resources.state.value.paused) return@launch
+            logActivity("Self-healing: starting $label again (attempt $attempt)")
+            audit.record("Self-healing restart", "$label, attempt $attempt")
+            alerts.selfHeal(label, attempt, last = false)
+            startService(id)
+        }
+    }
+
     fun reset() {
+        audit.record("Debian removed")
         stopAll()
         projects.clear()
         runners.clear()
@@ -597,6 +810,17 @@ class ServerController(private val ctx: Context) {
     }
 
     private fun handleProjectChange(change: ProjectChange, projectId: String?) {
+        val name = projectId?.let { projects.find(it)?.name } ?: projectId.orEmpty()
+        when (change) {
+            ProjectChange.CREATED -> audit.record("Project created", name)
+            ProjectChange.REMOVED -> {
+                audit.record("Project removed", name)
+                projectId?.let { uptime.forget("project:$it") }
+            }
+            ProjectChange.UPDATED -> audit.record("Project changed", name)
+            ProjectChange.REFRESHED -> audit.record("Projects imported", "")
+            else -> Unit
+        }
         reconcile()
         if (change == ProjectChange.UPDATED || change == ProjectChange.RESTARTED) {
             projectId?.let { cluster.changed("project:$it") }
@@ -965,7 +1189,9 @@ class ServerController(private val ctx: Context) {
                         if (System.currentTimeMillis() - startedAt > 15_000) {
                             failures = 0
                             backoff = 1000
+                            if (System.currentTimeMillis() - startedAt > 600_000) synchronized(healAttempts) { healAttempts.remove(def.id) }
                         }
+                        uptime.restarted(def.id, def.label)
                         failures++
                         set(SvcStatus.ERROR, "exited ($code)")
                         logActivity("${def.label} exited ($code)")
@@ -994,6 +1220,7 @@ class ServerController(private val ctx: Context) {
                     // Stays an error until the user starts it again; it did not stop on request.
                     if (gaveUp) {
                         set(SvcStatus.ERROR, "stopped after $failures failed starts")
+                        heal(def.id, def.label)
                     } else {
                         set(SvcStatus.STOPPED, null)
                     }
@@ -1056,6 +1283,7 @@ class ServerController(private val ctx: Context) {
     companion object {
         private const val MAX_LOG_LINES = 200
         private const val MAX_FAILURES = 6
+        private val HEAL_DELAYS_MIN = listOf(5, 15, 30)
 
         /**
          * Command-line fragments that identify processes started inside the guest. They are

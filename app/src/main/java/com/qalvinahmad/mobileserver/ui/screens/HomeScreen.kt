@@ -105,6 +105,7 @@ fun HomeScreen(
         SectionHeader("System")
         MetricsPanel(metrics)
         BatteryPanel(battery)
+        ResourcesPanel(state, controller)
 
         SectionHeader("Traffic")
         TrafficPanel(traffic, controller.traffic)
