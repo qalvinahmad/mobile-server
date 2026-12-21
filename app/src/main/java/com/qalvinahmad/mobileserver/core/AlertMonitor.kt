@@ -86,6 +86,22 @@ class AlertMonitor(
 
     fun serverWasKilled(restarted: Boolean) = emit(AutoStart.wentDownAlert(restarted))
 
+    fun updateAvailable(release: AppRelease) = emit(
+        Alert(AlertLevel.INFO, "Mobile Server ${release.version} is available", "Install it from Settings → Updates in the app."),
+    )
+
+    /** [bytes] is the traffic of the window when the limit was crossed or cleared. */
+    fun trafficLimit(window: TrafficWindow, raised: Boolean, bytes: Long, limit: Long, lastedMs: Long) {
+        val title = "Traffic limit ${window.label}"
+        emit(
+            if (raised) {
+                Alert(AlertLevel.WARNING, "$title reached", trafficText(window, bytes, limit))
+            } else {
+                Alert(AlertLevel.WARNING, "$title: back under", "Over the limit for ${duration(lastedMs)}.", recovered = true)
+            },
+        )
+    }
+
     /** A process ended by itself. The supervisor is about to start it again. */
     fun serviceExited(id: String, label: String, code: Int) {
         val now = SystemClock.elapsedRealtime()
@@ -261,6 +277,18 @@ class AlertMonitor(
         private const val COOLDOWN_MS = 10 * 60_000L
         private const val MB = 1024 * 1024L
         private const val MIN_FREE_BYTES = 1024 * MB
+
+        fun trafficText(window: TrafficWindow, bytes: Long, limit: Long): String = when (window) {
+            TrafficWindow.SECOND -> "Above ${size(limit)}/s for ${TrafficMeter.SUSTAINED_SECONDS} s in a row, ${size(bytes)} in the last second."
+            TrafficWindow.MINUTE -> "${size(bytes)} in the last minute. The limit is ${size(limit)}."
+            TrafficWindow.HOUR -> "${size(bytes)} in the last hour. The limit is ${size(limit)}."
+        }
+
+        fun size(bytes: Long): String = when {
+            bytes >= 1024 * MB -> "%.1f GB".format(java.util.Locale.US, bytes / (1024.0 * MB))
+            bytes >= MB -> "%.1f MB".format(java.util.Locale.US, bytes / MB.toDouble())
+            else -> "%.0f KB".format(java.util.Locale.US, bytes / 1024.0)
+        }
 
         fun duration(ms: Long): String {
             val seconds = ms / 1000

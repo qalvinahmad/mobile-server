@@ -83,12 +83,16 @@ fun HomeScreen(
     onSettings: () -> Unit,
 ) {
     val metrics by controller.metrics.state.collectAsStateWithLifecycle()
+    val battery by controller.battery.state.collectAsStateWithLifecycle()
+    val traffic by controller.traffic.state.collectAsStateWithLifecycle()
+    val update by controller.updates.available.collectAsStateWithLifecycle()
     BlurScrollColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Header(onSettings)
+        update?.let { UpdateBanner(it, onSettings) }
 
         when (val phase = state.phase) {
             is Rootfs.Phase.Ready -> if (!state.stackInstalled) StackCard(state, controller)
@@ -100,6 +104,10 @@ fun HomeScreen(
 
         SectionHeader("System")
         MetricsPanel(metrics)
+        BatteryPanel(battery)
+
+        SectionHeader("Traffic")
+        TrafficPanel(traffic, controller.traffic)
 
         SectionHeader(
             "Services",

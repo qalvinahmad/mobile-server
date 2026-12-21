@@ -14,6 +14,11 @@ Status legend: **Working** · **Beta** · **Planned**
 | Telegram alerts | Working | Info, warning and critical; see [alerts](alerts.md) |
 | Start automatically | Working | Opt-in; after a reboot or when Android kills the app, see [Android notes](android.md#start-automatically) |
 | Live CPU/RAM/storage/network | Working | 1 s sampling, 60 s CPU sparkline |
+| Battery time left | Working | From how fast the level drops; time to full while charging |
+| Traffic per day and month | Working | Inbound and outbound, peak and average; see [traffic](traffic.md) |
+| Traffic per project | Beta | Sites only, from access logs; apps on their own port are not measured |
+| Traffic export | Working | CSV per day and month, server and sites |
+| Traffic limits | Working | Per second, minute and hour; warns, does not block |
 | Base CLI tools | Working | `sudo`, `curl`, `wget`, `nano`, `git`, `unzip`, `zip`, `xz`, `procps` |
 | Terminal with a real PTY | Working | `script` + bash, ANSI stripped |
 | Terminal IME layout | Working | Keyboard sits above the input |
@@ -105,7 +110,7 @@ Status legend: **Working** · **Beta** · **Planned**
 | English documentation | Working | `docs/` and top-level design docs |
 | GitHub Actions CI | Working | Unit tests, lint and a debug APK on push/PR |
 | Tag releases | Working | Signed APK once the signing secrets are set |
-| In-app update check | Working | GitHub Releases API; needs a public repository |
+| In-app update check | Working | Automatic twice a day, or by hand; needs a public repository |
 | Changelog viewer | Working | Fetched from GitHub, bundled fallback |
 | Diagnostics export | Working | Share activity and service logs |
 | Crash reporting | Not planned | No telemetry by design |

@@ -37,6 +37,7 @@ android {
         versionCode = 12
         versionName = "0.9.0"
         buildConfigField("String", "TELEGRAM_API", "\"https://api.telegram.org\"")
+        buildConfigField("String", "RELEASES_API", "\"https://api.github.com/repos/qalvinahmad/mobile-server\"")
     }
 
     if (hasReleaseSigning) {
@@ -57,6 +58,10 @@ android {
             // Lets a debug build talk to a fake Bot API: ./gradlew assembleDebug -PtelegramApi=http://10.0.2.2:8137
             providers.gradleProperty("telegramApi").orNull?.let {
                 buildConfigField("String", "TELEGRAM_API", "\"$it\"")
+            }
+            // And to a fake GitHub releases API: -PreleasesApi=http://10.0.2.2:8138
+            providers.gradleProperty("releasesApi").orNull?.let {
+                buildConfigField("String", "RELEASES_API", "\"$it\"")
             }
         }
         release {

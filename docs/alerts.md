@@ -18,8 +18,8 @@ A bot that already has a webhook cannot look up the chat ID. Enter it by hand.
 | Level | When |
 | --- | --- |
 | Critical | A service, runtime, worker or the tunnel is down; a project does not answer on its port; Android closed the app or the phone restarted while the server ran, and it is still down |
-| Warning | A process stopped by itself and is being restarted; Android closed the app or the phone restarted, and the server was started again; battery at 20% or less and not charging; battery at 45 °C or more; less than 1 GB storage free; memory 92% full; the phone was offline |
-| Info | The server was started or stopped |
+| Warning | A traffic limit was passed, and when traffic is back under it; a process stopped by itself and is being restarted; Android closed the app or the phone restarted, and the server was started again; battery at 20% or less and not charging; battery at 45 °C or more; less than 1 GB storage free; memory 92% full; the phone was offline |
+| Info | The server was started or stopped; a new version of Mobile Server is available |
 
 When a problem ends, a message says so and how long it lasted.
 

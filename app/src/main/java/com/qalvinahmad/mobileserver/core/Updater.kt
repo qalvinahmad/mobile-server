@@ -179,7 +179,7 @@ class Updater(private val ctx: Context) {
     }.getOrDefault("Changelog is not bundled in this build.")
 
     companion object {
-        private const val API = "https://api.github.com/repos/qalvinahmad/mobile-server"
+        private val API = BuildConfig.RELEASES_API
         private const val RAW_CHANGELOG =
             "https://raw.githubusercontent.com/qalvinahmad/mobile-server/main/CHANGELOG.md"
 

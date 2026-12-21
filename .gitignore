@@ -13,3 +13,4 @@ keystore/
 keystore.properties
 *.b64
 .DS_Store
+dist/

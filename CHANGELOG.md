@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Updates are checked automatically twice a day while the app runs. A new version shows on Home,
+  as a notification and as a Telegram message, once per version. Switch it off in Settings →
+  Updates. Installing still takes a tap.
+- Home shows how long the battery lasts at the current load, measured from how fast the level
+  drops, and how long until it is full while charging.
+- Traffic: inbound and outbound apart, today, this month and all time, with the peak and average
+  bandwidth of each day and month and a history per day and per month. Counted per app, so other
+  apps on the phone are left out.
+- Traffic per project for sites, read from the web server's access logs. Apps that listen on their
+  own port cannot be measured; Android does not count traffic per process.
+- Export the traffic history as CSV: every day and month, for the server and for each site.
+- Traffic limits per second, per minute and per hour. Passing one sends a notification and a
+  Telegram alert, and another when traffic is back under it. Android does not let an app slow its
+  own traffic, so nothing is blocked. See `docs/traffic.md`.
 - Rust runtime and Rust projects. Installs the stable toolchain from rustup with the C linker
   cargo needs; a new project starts with a small HTTP server.
 - Jev Ultrafast, a browser agent by Browser Use, as an optional runtime with its own Chromium.

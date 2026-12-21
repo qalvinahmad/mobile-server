@@ -60,7 +60,6 @@ import com.qalvinahmad.mobileserver.core.Rootfs
 import com.qalvinahmad.mobileserver.core.RuntimeKind
 import com.qalvinahmad.mobileserver.core.ServerController
 import com.qalvinahmad.mobileserver.core.ServerState
-import com.qalvinahmad.mobileserver.core.Updater
 import com.qalvinahmad.mobileserver.ui.AppButton
 import com.qalvinahmad.mobileserver.ui.AppTextButton
 import com.qalvinahmad.mobileserver.ui.BlurScrollColumn
@@ -201,7 +200,8 @@ fun SettingsScreen(state: ServerState, controller: ServerController, onBack: () 
         }
     }
 
-    val updater = remember { Updater(context) }
+    val updater = controller.updates.updater
+    val autoCheck by controller.updates.enabled.collectAsStateWithLifecycle()
     var releases by remember { mutableStateOf(updater.cachedReleases()) }
     var checking by remember { mutableStateOf(false) }
     var updateError by remember { mutableStateOf<String?>(null) }
@@ -218,7 +218,7 @@ fun SettingsScreen(state: ServerState, controller: ServerController, onBack: () 
         checking = true
         updateError = null
         scope.launch {
-            runCatching { updater.releases() }
+            runCatching { controller.updates.check() }
                 .onSuccess { releases = it }
                 .onFailure { updateError = it.message ?: "Could not reach GitHub." }
             checking = false
@@ -683,6 +683,29 @@ fun SettingsScreen(state: ServerState, controller: ServerController, onBack: () 
                         "Downloading ${(progress * 100).toInt()}%…",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Check automatically", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                        Text(
+                            "Twice a day while the app runs. A new version shows on Home, as a notification and on Telegram.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = autoCheck,
+                        onCheckedChange = { controller.updates.setEnabled(it) },
+                        modifier = Modifier.semantics { contentDescription = "Check for updates automatically" },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = AccentInk,
+                            checkedTrackColor = Accent,
+                            uncheckedThumbColor = TextSecondary,
+                            uncheckedTrackColor = SurfaceRaised,
+                        ),
                     )
                 }
                 Spacer(Modifier.height(12.dp))

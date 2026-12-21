@@ -354,13 +354,22 @@ class ProjectManager(
     }
 
     private fun writeSite(project: Project) {
+        File(paths.rootfs, TrafficMeter.SITE_LOG_DIR.removePrefix("/")).mkdirs()
         writeNginxSite(project)
         writeCaddySite(project)
+    }
+
+    /** Sizes only, so the app can count traffic per site. Sorts before the site files that use it. */
+    private fun writeTrafficLogFormat(dir: File) {
+        val file = File(dir, "avps-00-traffic.conf")
+        val body = "log_format avps_traffic '\$request_length \$bytes_sent \"\$http_user_agent\"';\n"
+        if (!file.exists() || file.readText() != body) file.writeText(body)
     }
 
     private fun writeNginxSite(project: Project) {
         val dir = File(paths.rootfs, "etc/nginx/conf.d")
         dir.mkdirs()
+        writeTrafficLogFormat(dir)
         val root = guestWebRoot(project)
         val tryFiles = if (project.runtime == ProjectRuntime.PHP) {
             "try_files \$uri \$uri/ /index.php?\$query_string;"
@@ -386,6 +395,7 @@ class ProjectManager(
                 root $root;
                 index index.php index.html;
                 client_max_body_size 64m;
+                access_log ${TrafficMeter.SITE_LOG_DIR}/${project.slug}.log avps_traffic;
 
                 location / {
                     $tryFiles
@@ -416,6 +426,10 @@ class ProjectManager(
             appendLine("\tencode gzip")
             append(php)
             appendLine("\tfile_server")
+            appendLine("\tlog {")
+            appendLine("\t\toutput file ${TrafficMeter.SITE_LOG_DIR}/${project.slug}.log")
+            appendLine("\t\tformat json")
+            appendLine("\t}")
             appendLine("}")
         }
         File(dir, "avps-${project.slug}.caddy").writeText(body)

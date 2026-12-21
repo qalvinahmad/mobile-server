@@ -80,4 +80,29 @@ class Settings(ctx: Context) {
     var serverRunning: Boolean
         get() = prefs.getBoolean("server_running", false)
         set(value) = prefs.edit().putBoolean("server_running", value).commit().let { }
+
+    var autoUpdateCheck: Boolean
+        get() = prefs.getBoolean("auto_update_check", true)
+        set(value) = prefs.edit().putBoolean("auto_update_check", value).apply()
+
+    var updateCheckedAt: Long
+        get() = prefs.getLong("update_checked_at", 0)
+        set(value) = prefs.edit().putLong("update_checked_at", value).apply()
+
+    /** The newest version already announced, so each one is announced once. */
+    var updateAnnounced: String
+        get() = prefs.getString("update_announced", "") ?: ""
+        set(value) = prefs.edit().putString("update_announced", value).apply()
+
+    var trafficLimits: TrafficLimits
+        get() = TrafficLimits(
+            second = prefs.getLong("traffic_limit_second", 0),
+            minute = prefs.getLong("traffic_limit_minute", 0),
+            hour = prefs.getLong("traffic_limit_hour", 0),
+        )
+        set(value) = prefs.edit()
+            .putLong("traffic_limit_second", value.second)
+            .putLong("traffic_limit_minute", value.minute)
+            .putLong("traffic_limit_hour", value.hour)
+            .apply()
 }

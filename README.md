@@ -50,6 +50,7 @@ for signed releases.
 
 - [Features](docs/features.md)
 - [Telegram alerts](docs/alerts.md)
+- [Traffic and limits](docs/traffic.md)
 - [Design system](docs/design.md)
 - [Backend](docs/backend.md), [Containers](docs/containers.md), [Several phones](docs/devices.md)
 - [Projects](docs/projects.md), [Runtimes](docs/runtimes.md), [Schedules](docs/schedules.md)

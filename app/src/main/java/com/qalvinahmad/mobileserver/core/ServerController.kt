@@ -103,6 +103,8 @@ class ServerController(private val ctx: Context) {
     val cluster = ClusterManager(ctx, paths, proot, projects, containers, runtimes, metrics, { secrets }, ::logActivity)
     val workers = WorkerMonitor(proot) { runners["supervisord"]?.pid() != null }
     val telegram = Telegram(runCatching { secrets }.getOrNull())
+    val notifier = Notifier(ctx)
+    val battery = BatteryMonitor(ctx)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val runners = LinkedHashMap<String, Runner>()
@@ -130,6 +132,27 @@ class ServerController(private val ctx: Context) {
     val state: StateFlow<ServerState> = _state.asStateFlow()
 
     val alerts = AlertMonitor(ctx, settings, telegram, state, projects, health, workers, metrics)
+
+    val traffic = TrafficMeter(
+        paths.files,
+        paths.rootfs,
+        settings,
+        projects = { projects.state.value.map { MeteredProject(it.slug, it.name, site = it.isSite && it.enabled) } },
+    ) { window, raised, bytes, limit, lastedMs ->
+        alerts.trafficLimit(window, raised, bytes, limit, lastedMs)
+        if (raised) {
+            notifier.trafficLimit(window, AlertMonitor.trafficText(window, bytes, limit))
+            logActivity("Traffic limit ${window.label} reached")
+        } else {
+            notifier.clearTrafficLimit(window)
+        }
+    }
+
+    val updates = UpdateChecker(Updater(ctx), settings) { release ->
+        notifier.update(release.version)
+        alerts.updateAvailable(release)
+        logActivity("Mobile Server ${release.version} is available")
+    }
 
     init {
         runtimes.onDefaultChanged = { kind ->
@@ -176,6 +199,9 @@ class ServerController(private val ctx: Context) {
         health.start(scope) { _state.value.running }
         telegram.start(scope)
         alerts.start(scope)
+        battery.start(scope)
+        traffic.start(scope)
+        updates.start(scope)
         handleInterruption()
         killOrphans()
         reconcile()
