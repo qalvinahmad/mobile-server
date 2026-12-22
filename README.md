@@ -28,16 +28,14 @@ port on your router, watch it from Home, and get a Telegram message when somethi
 
 ## Demo
 
-<table>
-  <tr>
-    <td width="34%" align="center"><img src="docs/assets/demo.gif" alt="Scrolling Home, then Services → Uptime, Projects and Terminal" width="300"></td>
-    <td>
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Scrolling Home, then Services → Uptime, Projects and Terminal" width="300">
+</p>
 
 **In 25 seconds:** Home with live CPU, memory, network and battery, smart resource management and
 traffic per day, month and project. Then uptime per service and project, three running projects
-(a static site, a PHP API and a Node.js app) and a shell inside Debian.
-
-Everything in the recording runs on the phone itself:
+(a static site, a PHP API and a Node.js app) and a shell inside Debian. Everything runs on the
+phone itself:
 
 ```text
 root@vps:~# nginx -v
@@ -45,14 +43,10 @@ nginx version: nginx/1.22.1
 root@vps:~# node -v
 v22.14.0
 root@vps:~# curl -s localhost:8082
-{"shop":"open","php":"8.2.37","time":"2026-12-22T01:18:08+00:00"}
+{"shop":"open","php":"8.2.37"}
 ```
 
 Recorded on an Android 11 emulator with the debug build.
-
-</td>
-  </tr>
-</table>
 
 <a id="screens"></a>
 
