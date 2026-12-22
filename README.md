@@ -170,3 +170,8 @@ The interface uses the [Geist](https://github.com/vercel/geist-font) font (OFL-1
 The Geist and Lucide licence texts are in `app/src/main/assets/licenses/`.
 
 Cloudflare is a trademark of Cloudflare, Inc. This project is not affiliated with it.
+
+## Personal use
+
+I build and use Mobile Server only as a non-commercial hobby project. It is not offered as a
+commercial product or service.
