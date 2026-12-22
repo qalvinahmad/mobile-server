@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+  <defs><clipPath id="c"><rect x="0" y="0" width="108" height="108" rx="24"/></clipPath></defs>
+  <g clip-path="url(#c)">
+    <rect width="108" height="108" fill="#F6821F"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" transform="translate(54 54) scale(1.35) translate(-54 -54)" d="M44,26h20a8,8 0 0 1 8,8v40a8,8 0 0 1 -8,8h-20a8,8 0 0 1 -8,-8v-40a8,8 0 0 1 8,-8zM46,35h16a3,3 0 0 1 3,3v4a3,3 0 0 1 -3,3h-16a3,3 0 0 1 -3,-3v-4a3,3 0 0 1 3,-3zM58,40a2,2 0 1 0 4,0a2,2 0 1 0 -4,0zM46,49h16a3,3 0 0 1 3,3v4a3,3 0 0 1 -3,3h-16a3,3 0 0 1 -3,-3v-4a3,3 0 0 1 3,-3zM58,54a2,2 0 1 0 4,0a2,2 0 1 0 -4,0zM46,63h16a3,3 0 0 1 3,3v4a3,3 0 0 1 -3,3h-16a3,3 0 0 1 -3,-3v-4a3,3 0 0 1 3,-3zM58,68a2,2 0 1 0 4,0a2,2 0 1 0 -4,0z"/>
+  </g>
+</svg>

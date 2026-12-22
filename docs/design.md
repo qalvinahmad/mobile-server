@@ -56,3 +56,13 @@ Tokens are in `theme/Motion.kt`.
 - Logs expand in 220 ms and collapse in 160 ms.
 - Everything that enters uses ease-out. Nothing uses ease-in.
 - Android's **Remove animations** setting turns all of it off.
+
+## App icon
+
+<img src="assets/icon.png" alt="Mobile Server icon" width="96">
+
+A phone holding three rack units, white on `Brand`. The adaptive icon is
+`res/drawable/ic_launcher_foreground.xml` on `ic_launcher_background.xml`; the same drawing is
+the monochrome icon for themed launchers. `docs/assets/icon.svg` is a copy for the web, and
+`docs/assets/banner.png` and `docs/assets/screens.png` are made from the screenshots in
+`docs/screenshots/`.
