@@ -49,6 +49,11 @@ class Updater(private val ctx: Context) {
         .callTimeout(120, TimeUnit.SECONDS)
         .build()
 
+    /** The APK is about 36 MB: only a stalled download times out, not a slow one. */
+    private val downloads = client.newBuilder()
+        .callTimeout(0, TimeUnit.SECONDS)
+        .build()
+
     private val prefs = ctx.getSharedPreferences("avps_settings", Context.MODE_PRIVATE)
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
@@ -93,7 +98,7 @@ class Updater(private val ctx: Context) {
                 .header("User-Agent", userAgent())
                 .build()
 
-            client.newCall(request).execute().use { response ->
+            downloads.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("Download failed: HTTP ${response.code}")
                 val body = response.body ?: error("Download failed: empty response")
                 val total = body.contentLength().takeIf { it > 0 } ?: asset.size

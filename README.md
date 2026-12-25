@@ -163,8 +163,9 @@ See [docs/building.md](docs/building.md) for signed releases.
 
 GPL-3.0. Mobile Server is a modified version of
 [AndroidVPS](https://github.com/bayurifkialghifari/android-vps) by bayurifkialghifari. It
-bundles proot and its loader from [Homedroid](https://github.com/sudiptacmd/homedroid)
-(GPL-2.0-or-later) and [cloudflared](https://github.com/cloudflare/cloudflared) (Apache-2.0).
+bundles proot and its loader (GPL-2.0-or-later) from
+[Homedroid](https://github.com/sudiptacmd/homedroid) (GPL-3.0), whose tar extraction code it also
+adapts, and [cloudflared](https://github.com/cloudflare/cloudflared) (Apache-2.0).
 The interface uses the [Geist](https://github.com/vercel/geist-font) font (OFL-1.1),
 [Lucide](https://lucide.dev) icons (ISC) and [Haze](https://github.com/chrisbanes/haze) (Apache-2.0).
 The Geist and Lucide licence texts are in `app/src/main/assets/licenses/`.
