@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/icon.png" width="96" alt="Mobile Server icon" /></p>
+
 <p align="center">
   <img src="docs/assets/banner.png" alt="Mobile Server: a Debian server on your Android phone" width="100%">
 </p>
@@ -158,6 +160,14 @@ See [docs/building.md](docs/building.md) for signed releases.
 - [Design system](docs/design.md), [Building](docs/building.md)
 - [Android background limits](docs/android.md), [Troubleshooting](docs/troubleshooting.md)
 - [Changelog](CHANGELOG.md) and [Roadmap](docs/roadmap.md)
+
+## How it works
+
+1. The app sets up a small Debian system inside its own storage and runs it with proot, so the phone does not need root.
+2. Web servers, languages and databases run as ordinary processes in that system. The app starts, watches and restarts them.
+3. Projects are served through nginx or Caddy, or run on their own. A Cloudflare Tunnel can make them reachable from the internet without opening a port on the home network.
+
+[The architecture page](docs/architecture.md) covers the parts and the limits that come from Android.
 
 ## Credits and licence
 
