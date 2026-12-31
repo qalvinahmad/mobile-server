@@ -176,3 +176,5 @@ Cloudflare is a trademark of Cloudflare, Inc. This project is not affiliated wit
 
 I build and use Mobile Server only as a non-commercial hobby project. It is not offered as a
 commercial product or service.
+
+[Watch the demo video](assets/demo.mp4)
